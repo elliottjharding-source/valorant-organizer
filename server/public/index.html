@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Valorant Tournaments</title>
+<style>
+:root{--bg:#0f1923;--panel:#1b2733;--p2:#233342;--line:#33475a;--txt:#ece8e1;--mut:#8b97a3;--red:#ff4655;--grn:#3ddc97;--amb:#f5b942}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:16px 20px;background:#0b121a;border-bottom:2px solid var(--red);display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.logo{font-weight:900;letter-spacing:2px}.logo span{color:var(--red)}
+select,input,textarea,button{font:inherit;color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
+button{cursor:pointer;font-weight:700}button.red{background:var(--red);border-color:var(--red);color:#fff}
+nav{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}nav button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--mut)}nav button.on{color:var(--txt);border-color:var(--red)}
+main{max-width:1400px;margin:auto;padding:20px}.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;margin-bottom:16px}
+h2{margin:0 0 10px;font-size:15px;text-transform:uppercase;letter-spacing:1px}.mut{color:var(--mut)}
+.live{background:#2a1418;border-color:var(--red)}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--red);margin-right:6px;animation:p 1.2s infinite}@keyframes p{50%{opacity:.25}}
+.bracket{display:flex;gap:28px;overflow:auto;padding-bottom:12px}.col{display:flex;flex-direction:column;justify-content:space-around;min-width:230px;gap:12px}
+.col h4{margin:0;text-align:center;color:var(--mut);text-transform:uppercase;font-size:12px;letter-spacing:1px}
+.m{background:var(--panel);border:1px solid var(--line);border-radius:5px;overflow:hidden}.m.lv{border-color:var(--red)}
+.m .t{display:flex;justify-content:space-between;padding:7px 10px;gap:8px}.m .t+.t{border-top:1px solid var(--line)}.m .t.w{background:#1d3a35;font-weight:700}.m .t.l{color:var(--mut)}
+.m .f{font-size:11px;color:var(--mut);padding:3px 10px;background:#16212b;display:flex;justify-content:space-between}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-size:12px;text-transform:uppercase}
+.tag{padding:1px 8px;border-radius:10px;font-size:11px;font-weight:700;background:var(--p2)}.tag.lv{background:var(--red);color:#fff}.tag.done{background:#1d3a35;color:var(--grn)}
+label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}input,textarea{width:100%}textarea{min-height:100px}
+.code{font-family:ui-monospace,Consolas,monospace;letter-spacing:2px;font-weight:700}pre{white-space:pre-wrap;margin:0;font:inherit;color:var(--mut)}
+.ok{color:var(--grn)}.err{color:var(--red)}
+</style></head><body>
+<header><div class="logo">V<span>//</span>TOURNAMENTS</div><select id="sel"></select><nav id="nav"></nav></header>
+<main id="main"><p class="mut">Loading…</p></main>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let D={tournaments:[],signupCounts:{}},cur=null,tab='bracket',msg='';
+const T=()=>D.tournaments.find(t=>t.id===cur);
+const tn=(t,id)=>t.teams.find(x=>x.id===id);
+const R=t=>Math.max(...t.matches.map(m=>m.r))+1;
+const rn=(t,r)=>{const n=R(t)-r;return n===1?'Final':n===2?'Semi-finals':n===3?'Quarter-finals':'Round '+(r+1)};
+const lab=(t,m,s)=>{const x=tn(t,m[s]);return x?x.name:(m.r===0?'BYE':'TBD')};
+const bo=(t,m)=>m.r===R(t)-1?t.finalsBo:t.bo;
+const when=s=>s?new Date(s).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}):'';
+async function load(){try{D=await (await fetch('/api/state')).json()}catch{}
+  if(!T())cur=(location.hash.slice(1)&&D.tournaments.find(t=>t.id===location.hash.slice(1))?.id)||D.tournaments[0]?.id||null;render()}
+function vetoTxt(t,m){if(!m.veto)return '';const n=k=>k==='a'?lab(t,m,'a'):lab(t,m,'b');
+  return m.veto.steps.filter(s=>s.map).map(s=>s.act==='ban'?`<span class="mut">Ban: ${esc(s.map)} (${esc(n(s.team))})</span>`:`<b>${esc(s.map)}</b>${s.side?` <span class="mut">— ${esc(n(s.sideTeam))} ${esc(s.side)}</span>`:''}`).join('<br>')}
+function card(t,m){const row=s=>{const w=m.winner&&m.winner===m[s],l=m.winner&&!w&&m[s];return `<div class="t ${w?'w':l?'l':''}"><span>${esc(lab(t,m,s))}</span><b>${m.bye?'':esc(m[s==='a'?'sa':'sb'])}</b></div>`};
+  return `<div class="m ${m.live?'lv':''}">${row('a')}${row('b')}<div class="f"><span>${m.live?'<span class="dot"></span>LIVE':''}</span><span>${esc(when(m.time))}</span></div></div>`}
+const tabs={
+ bracket(t){if(!t.matches.length)return '<div class="card mut">Bracket not published yet.</div>';const f=t.matches.find(m=>m.r===R(t)-1);
+  return `<div class="bracket">${Array.from({length:R(t)},(_,r)=>`<div class="col"><h4>${rn(t,r)} · BO${r===R(t)-1?t.finalsBo:t.bo}</h4>${t.matches.filter(m=>m.r===r).sort((a,b)=>a.i-b.i).map(m=>card(t,m)).join('')}</div>`).join('')}</div>${f.winner?`<div class="card"><h2>🏆 Champion: ${esc(tn(t,f.winner).name)}</h2></div>`:''}`},
+ matches(t){const ms=t.matches.filter(m=>!m.bye).sort((a,b)=>(a.time||'9').localeCompare(b.time||'9')||a.r-b.r||a.i-b.i);
+  if(!ms.length)return '<div class="card mut">No matches yet.</div>';
+  return `<div class="card"><table><tr><th>Round</th><th>Match</th><th>When</th><th>Result</th><th>Maps</th><th>Code</th></tr>${ms.map(m=>`<tr><td>${rn(t,m.r)}<br><span class="mut">BO${bo(t,m)}</span></td><td>${esc(lab(t,m,'a'))} <span class="mut">vs</span> ${esc(lab(t,m,'b'))}</td><td>${esc(when(m.time))}</td>
+  <td>${m.live?`<span class="tag lv">LIVE ${esc(m.sa)}–${esc(m.sb)}</span>`:m.winner?`<span class="tag done">${esc(m.sa)}–${esc(m.sb)}</span>`:'<span class="tag">upcoming</span>'}</td><td>${vetoTxt(t,m)}</td><td class="code">${esc(m.code)}</td></tr>`).join('')}</table></div>`},
+ teams(t){return `<div class="card"><h2>Teams (${t.teams.length}/${t.maxTeams})</h2>${t.teams.length?`<table>${t.teams.map((x,i)=>`<tr><td>${i+1}</td><td><b>${esc(x.name)}</b></td><td><pre>${esc(x.players)}</pre></td></tr>`).join('')}</table>`:'<p class="mut">No teams confirmed yet.</p>'}</div>`},
+ signup(t){const taken=t.teams.length+(D.signupCounts[t.id]||0);
+  if(!t.signupsOpen)return '<div class="card mut">Signups are closed.</div>';
+  return `<div class="card" style="max-width:560px"><h2>Sign up your team</h2><p class="mut">${taken}/${t.maxTeams} spots taken. The organiser confirms teams manually.</p>
+  <form id="su"><label>Team name</label><input name="team" maxlength="60" required>
+  <label>Players (Riot IDs, one per line)</label><textarea name="players" placeholder="Name#TAG" maxlength="600" required></textarea>
+  <label>Contact (Discord)</label><input name="contact" maxlength="100" required><p id="smsg" class="${msg.startsWith('✓')?'ok':'err'}">${esc(msg)}</p><button class="red">Submit</button></form></div>`}
+};
+function render(){const t=T();$('#sel').innerHTML=D.tournaments.map(x=>`<option value="${esc(x.id)}" ${x.id===cur?'selected':''}>${esc(x.name)}</option>`).join('');$('#sel').style.display=t?'':'none';
+  if(!t){$('#nav').innerHTML='';$('#main').innerHTML='<div class="card mut">No tournaments published yet. Check back soon.</div>';return}
+  $('#nav').innerHTML=['bracket','matches','teams','signup'].map(k=>`<button data-t="${k}" class="${tab===k?'on':''}">${k==='signup'?'Sign up':k[0].toUpperCase()+k.slice(1)}</button>`).join('');
+  const live=t.matches.filter(m=>m.live);
+  const focus=document.activeElement&&document.activeElement.form&&document.activeElement.form.id==='su';
+  if(focus&&tab==='signup')return; // don't clobber the form while typing
+  $('#main').innerHTML=`<div class="card"><h2>${esc(t.name)}</h2><p class="mut" style="margin:0">${t.startDate?'Starts '+esc(when(t.startDate))+' · ':''}BO${t.bo}, final BO${t.finalsBo}</p>${t.description?`<pre style="margin-top:8px">${esc(t.description)}</pre>`:''}</div>
+  ${live.length?`<div class="card live"><h2><span class="dot"></span>Live now</h2>${live.map(m=>`<div style="font-size:18px;font-weight:700">${esc(lab(t,m,'a'))} <span class="code">${esc(m.sa)} – ${esc(m.sb)}</span> ${esc(lab(t,m,'b'))} <span class="mut" style="font-size:13px">${rn(t,m.r)}</span></div>`).join('')}</div>`:''}
+  ${tabs[tab](t)}`}
+$('#sel').onchange=e=>{cur=e.target.value;location.hash=cur;msg='';render()};
+$('#nav').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.t;render()}};
+document.addEventListener('submit',async e=>{if(e.target.id!=='su')return;e.preventDefault();const f=e.target;
+  const r=await fetch('/api/signups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tid:cur,team:f.team.value,players:f.players.value,contact:f.contact.value})});
+  const j=await r.json();msg=r.ok?'✓ Signed up! The organiser will confirm your team.':(j.error||'Error');await load();$('#smsg')&&($('#smsg').textContent=msg);if(r.ok)f.reset()});
+load();
+const es=new EventSource('/api/events');es.addEventListener('update',load);setInterval(load,60000);
+</script></body></html>

@@ -1,0 +1,55 @@
+{
+  "name": "valorant-organizer",
+  "productName": "Valorant Tournament Organizer",
+  "version": "1.0.0",
+  "description": "Organise Valorant tournaments: teams, brackets, party codes, map vetoes.",
+  "main": "main.js",
+  "author": "Valorant Organizer",
+  "scripts": {
+    "start": "electron .",
+    "build:mac": "electron-builder --mac",
+    "build:win": "electron-builder --win",
+    "build": "electron-builder --mac --win"
+  },
+  "build": {
+    "appId": "com.valorantorganizer.app",
+    "productName": "Valorant Tournament Organizer",
+    "files": [
+      "main.js",
+      "src/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  }
+}

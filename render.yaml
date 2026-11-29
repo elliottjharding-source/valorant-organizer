@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: valorant-tournaments
+    runtime: node
+    rootDir: server
+    buildCommand: "true"
+    startCommand: node server.js
+    plan: free
+    envVars:
+      - key: ADMIN_KEY
+        generateValue: true
+      - key: DATA_DIR
+        value: /data
+    disk: { name: data, mountPath: /data, sizeGB: 1 }
