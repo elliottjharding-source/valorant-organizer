@@ -14,6 +14,8 @@ S.list.forEach(t => { t.players = t.players || []; t.maxPlayers = t.maxPlayers ?
   if (!t.players.length) t.teams.forEach(tm => String(tm.players || '').split('\n').map(x => x.trim()).filter(Boolean).forEach(r => t.players.push({ id: uid(), riotId: r, discord: '', rank: 'Unranked', role: 'Flex', agent: '', teamId: tm.id })));
   t.teams.forEach(tm => { tm.players = ''; }); });
 S.obs = S.obs || { host: 'localhost', port: 4455, password: '', auto: true, record: true, gameScene: '', breakScene: '', autoconnect: false };
+let dcfg = null, dResult = '';
+function loadDcfg() { api('/api/admin/discord/config').then(c => { dcfg = c; if (S.tab === 'discord') render(); }).catch(e => { dcfg = { enabled: false, set: {}, redirectUrl: '', interactionsUrl: '', botInviteUrl: '', error: e.message }; if (S.tab === 'discord') render(); }); }
 let pmodal = null, statSort = 'acs'; const sel = new Set();
 let modal = null; // open match id
 const save = () => { const j = JSON.stringify(S); try { D ? D.saveData(j) : localStorage.setItem(KEY, j); } catch {} schedulePush(); };
@@ -23,7 +25,7 @@ let pending = [], pushTimer = null;
 const setSync = txt => { const el = $('#sync'); if (el) el.textContent = txt; };
 const base = () => S.site.url.trim().replace(/\/+$/, '');
 const members = (t, tm) => t.players.filter(p => p.teamId === tm.id);
-const pubState = () => ({ tournaments: S.list.map(t => ({ id: t.id, name: t.name, bo: t.bo, finalsBo: t.finalsBo, signupsOpen: !!t.signupsOpen, maxTeams: t.maxTeams ?? 16, maxPlayers: t.maxPlayers ?? 50, description: t.description || '', startDate: t.startDate || '', publicCodes: !!t.publicCodes, pool: t.pool,
+const pubState = () => ({ tournaments: S.list.map(t => ({ id: t.id, name: t.name, bo: t.bo, finalsBo: t.finalsBo, signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: t.maxTeams ?? 16, maxPlayers: t.maxPlayers ?? 50, description: t.description || '', startDate: t.startDate || '', publicCodes: !!t.publicCodes, pool: t.pool,
   players: t.players.map(p => ({ id: p.id, riotId: p.riotId, rank: p.rank, role: p.role, agent: p.agent || '', party: p.party || '', teamId: p.teamId })),
   scene: t.scene || 'auto', scenePlayer: t.scenePlayer || '', casters: t.casters || '', ticker: t.ticker || '', featured: t.featured || '',
   teams: t.teams.map(x => ({ id: x.id, name: x.name, logo: x.logo || '', color: x.color || '', players: members(t, x).map(p => p.riotId).join('\n') })),
@@ -144,6 +146,31 @@ function teamMakerDialog() {
   draw(); d.showModal();
 }
 
+// ---------- demo data ----------
+function makeDemo() {
+  const R = a => a[Math.floor(Math.random() * a.length)], rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const names = ['Phantom Five', 'Spike Rush', 'Night Owls', 'Radiant Rats', 'Eco Kings', 'Clutch City', 'Ult Orb', 'Flash Point'];
+  const colors = ['#4aa8ff', '#ff4655', '#3ddc97', '#f5b942', '#b08cff', '#ff8a3d', '#2fd0c8', '#ff6fb1'];
+  const day = d => new Date(Date.now() + d * 3600e3).toISOString().slice(0, 16);
+  const t = { id: uid(), name: 'Demo Cup', bo: 1, finalsBo: 3, teams: [], players: [], matches: [], generated: false, pool: DEFAULT_POOL.slice(), maxPlayers: 50, signupsOpen: true, maxTeams: 16,
+    description: 'Demo tournament with sample teams, results and stats. Delete it any time in Settings.', startDate: day(-1), publicCodes: false, scene: 'auto', casters: 'Demo Caster & Co-Caster', ticker: 'This is a demo tournament · Try the on-air controller in the Broadcast tab' };
+  names.forEach((n, i) => { const tm = { id: uid(), name: n, players: '', color: colors[i] }; t.teams.push(tm);
+    for (let k = 0; k < 5; k++) t.players.push({ id: uid(), riotId: `${n.split(' ')[0]}${k + 1}#${['EUW', 'NA1', 'GG', 'VAL', 'TAG'][k]}`, discord: n.split(' ')[0].toLowerCase() + (k + 1), rank: VT.RANKS[2 + ((i + k * 2) % 7)], role: VT.ROLES[(k + 1) % 5], agent: '', party: n, teamId: tm.id }); });
+  [['LoneWolf#SOLO', 'Gold', ''], ['DuoOne#PAIR', 'Silver', 'Besties'], ['DuoTwo#PAIR', 'Platinum', 'Besties']].forEach(([r, k, pa]) => t.players.push({ id: uid(), riotId: r, discord: r.split('#')[0].toLowerCase(), rank: k, role: 'Flex', agent: '', party: pa, teamId: null }));
+  generate(t);
+  const sim = (m, full) => { const steps = vetoPlan(t.pool.length, boOf(t, m)), pool = [...t.pool].sort(() => Math.random() - .5);
+    steps.forEach((st, i) => { st.map = pool[i]; if (st.act !== 'ban') { st.sideTeam = st.sideTeam || R(['a', 'b']); st.side = R(['Attack', 'Defend']); } });
+    m.veto = { pool: t.pool.slice(), steps: full ? steps : steps.map((st, i) => (i < 3 ? st : { ...st, map: null, side: null })) }; };
+  const stats = m => { m.stats = {}; t.players.filter(p => p.teamId === m.a || p.teamId === m.b).forEach(p => { m.stats[p.id] = { agent: R(VT.AGENTS), k: rnd(8, 26), d: rnd(8, 20), a: rnd(2, 11), acs: rnd(140, 320) }; }); };
+  const r0 = t.matches.filter(m => m.r === 0).sort((a, b) => a.i - b.i);
+  r0.forEach((m, i) => { m.time = day(i - 2); m.code = 'DEMO' + (i + 1); });
+  [r0[0], r0[1]].forEach(m => { sim(m, true); stats(m); const w = Math.random() < .5; m.sa = w ? 13 : rnd(4, 11); m.sb = w ? rnd(4, 11) : 13; m.winner = w ? m.a : m.b; });
+  sim(r0[2], true); stats(r0[2]); r0[2].live = true; r0[2].sa = 0; r0[2].sb = 0; r0[2].cur = { map: r0[2].veto.steps[r0[2].veto.steps.length - 1].map, ra: 7, rb: 5 };
+  sim(r0[3], false);
+  recompute(t);
+  return t;
+}
+
 // ---------- views ----------
 const views = {
   overview(t) {
@@ -166,10 +193,10 @@ const views = {
     const opts = (arr, v) => arr.map(r => `<option ${r === v ? 'selected' : ''}>${r}</option>`).join('');
     const sz = partySizes(t), cnt = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }; const seen = new Set(); t.players.filter(p => !p.teamId).forEach(p => { const k = pkey(p); if (!k) cnt[1]++; else if (!seen.has(k)) { seen.add(k); cnt[Math.min(sz[k], 5)]++; } });
     const rows = [...t.players].sort((a, b) => (a.teamId ? 1 : 0) - (b.teamId ? 1 : 0) || VT.RANKS.indexOf(b.rank) - VT.RANKS.indexOf(a.rank)).map(p => `<tr><td><input type="checkbox" data-change="psel" data-id="${p.id}" ${sel.has(p.id) ? 'checked' : ''}></td>
-      <td><b>${esc(p.riotId)}</b></td><td>${VT.rankPill(p.rank)}</td><td>${VT.rolePill(p.role)}</td><td><input value="${esc(p.party || '')}" data-change="pparty" data-id="${p.id}" placeholder="—" style="width:110px"> ${pkey(p) ? `<span class="pill">${PNAME[Math.min(sz[pkey(p)], 5)] || ''}</span>` : ''}</td><td class="mut">${esc(p.discord)}</td><td><select data-change="assign" data-id="${p.id}">${teamOpts(p.teamId)}</select></td><td><button class="btn sm" data-act="delPlayer" data-id="${p.id}">✕</button></td></tr>`).join('');
+      <td><b>${esc(p.riotId)}</b></td><td>${VT.rankPill(p.rank)}</td><td>${VT.rolePill(p.role)}</td><td><input value="${esc(p.party || '')}" data-change="pparty" data-id="${p.id}" placeholder="—" style="width:110px"> ${pkey(p) ? `<span class="pill">${PNAME[Math.min(sz[pkey(p)], 5)] || ''}</span>` : ''}</td><td class="mut">${esc(p.discord)} ${p.discordId ? '<span class="pill pill-on" title="Verified through Discord">✓</span>' : ''}</td><td><select data-change="assign" data-id="${p.id}">${teamOpts(p.teamId)}</select></td><td><button class="btn sm" data-act="delPlayer" data-id="${p.id}">✕</button></td></tr>`).join('');
     return `<div class="page-h"><h1>Players</h1><span class="mut">${t.players.length} total · ${t.players.filter(p => !p.teamId).length} without a team</span></div>
       <div class="card"><div class="row"><h2 class="grow" style="margin:0">Signups inbox (${pend.length})</h2><button class="btn sm" data-act="fetchSignups">Refresh</button><button class="btn sm red" data-act="acceptAll" ${pend.length ? '' : 'disabled'}>Accept all</button></div>
-        ${pend.length ? pend.map(x => `<div class="team"><div class="avatar">${esc(x.riotId[0])}</div><div class="grow"><b>${esc(x.riotId)}</b> ${VT.rankPill(x.rank)} ${VT.rolePill(x.role)}${x.party ? ` <span class="pill">party · ${esc(x.party)}</span>` : ''}<small>${esc(x.discord)}${x.agent ? ' · main ' + esc(x.agent) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></div>
+        ${pend.length ? pend.map(x => `<div class="team"><div class="avatar">${esc(x.riotId[0])}</div><div class="grow"><b>${esc(x.riotId)}</b> ${VT.rankPill(x.rank)} ${VT.rolePill(x.role)}${x.discordId ? ' <span class="pill pill-on">✓ Discord</span>' : ''}${x.party ? ` <span class="pill">party · ${esc(x.party)}</span>` : ''}<small>${esc(x.discord)}${x.agent ? ' · main ' + esc(x.agent) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></div>
           <button class="btn sm red" data-act="acceptSignup" data-id="${x.id}">Accept</button><button class="btn sm" data-act="rejectSignup" data-id="${x.id}">Reject</button></div>`).join('') : `<p class="mut" style="margin:10px 0 0">No pending signups. ${t.signupsOpen ? 'Players sign up on the public site.' : 'Signups are closed — open them in Settings.'}</p>`}</div>
       <div class="card"><h2>Add player manually</h2><div class="row"><input id="pr" placeholder="Riot ID (Name#TAG)"><input id="pd" placeholder="Discord"><select id="pk">${opts(VT.RANKS, 'Unranked')}</select><select id="pl">${opts(VT.ROLES, 'Flex')}</select><input id="pp" placeholder="Party (optional)" style="width:130px"><button class="btn red" data-act="addPlayer">Add</button></div></div>
       <div class="card"><h2>Waiting to be placed</h2><div class="stats" style="margin:0">${[[1, 'Solos'], [2, 'Duos'], [3, 'Trios'], [4, '4-stacks'], [5, 'Full teams']].map(([k, n]) => `<div class="stat"><b>${cnt[k]}</b><span>${n}</span></div>`).join('')}</div></div>
@@ -244,6 +271,30 @@ const views = {
         <div class="sp"></div><div class="row"><button class="btn red" data-act="obsSetup" ${st.connected ? '' : 'disabled'}>Add overlay to OBS scene</button><button class="btn" data-act="obsGame" ${st.connected ? '' : 'disabled'}>Add Valorant game capture (Windows)</button></div>
         <p class="mut">Adds to the selected <b>Game scene</b> (or the current scene). The game capture hooks the VALORANT window automatically once the game is running. Valorant has no public spectator API, so the in-game camera/observer is still controlled in the game's own observer client.</p></div>`;
   },
+  discord(t) {
+    if (!dcfg) { loadDcfg(); return '<div class="card">Loading Discord settings…</div>'; }
+    const c = dcfg, ok = c.enabled, row = (k, need) => `<div class="row" style="margin:3px 0"><span class="pill ${c.set[k] ? 'pill-on' : ''}">${c.set[k] ? '✓ set' : need ? 'missing' : 'optional'}</span><span class="code" style="font-size:12px">${k}</span></div>`;
+    const cp = v => `<div class="row" style="margin:4px 0"><span class="code grow" style="font-size:12px;word-break:break-all">${esc(v)}</span><button class="btn sm" data-act="copyText" data-v="${esc(v)}">Copy</button></div>`;
+    return `<div class="page-h"><h1>Discord</h1><span class="tag ${ok ? 'done' : 'tbd'}">${ok ? 'Bot connected' : 'Not set up'}</span><button class="btn sm" data-act="dRefresh">Refresh</button></div>
+      <div class="grid2" style="grid-template-columns:1fr 1fr"><div class="card"><h2>What it does</h2>
+        <p>• <b>Verify with Discord</b> button on the signup form — proves who the player is and <b>adds them to your server</b> automatically (with a Verified role).</p>
+        <p>• <b>/verify</b>, <b>/invite</b> and <b>/team</b> slash commands (team, roster, next match, party code — private to the player).</p>
+        <p>• <b>Team roles + private text/voice channels</b> for every team, and players get their team role.</p>
+        <p>• An invite link shown on the public site (“Join Discord”).</p>
+        <label class="chk" style="margin-top:10px"><input type="checkbox" data-change="tfield" data-k="requireDiscord" ${t.requireDiscord ? 'checked' : ''} ${ok ? '' : 'disabled'}>Require Discord verification to sign up</label></div>
+      <div class="card"><h2>Server settings (Render → Environment)</h2>${row('DISCORD_CLIENT_ID', 1)}${row('DISCORD_CLIENT_SECRET', 1)}${row('DISCORD_BOT_TOKEN', 1)}${row('DISCORD_GUILD_ID', 1)}${row('DISCORD_PUBLIC_KEY', 0)}${row('DISCORD_VERIFIED_ROLE_ID', 0)}${row('DISCORD_INVITE_CHANNEL_ID', 0)}
+        <p class="mut">PUBLIC_KEY is needed for slash commands. VERIFIED_ROLE_ID = role given on verification. INVITE_CHANNEL_ID = channel the invite points to (defaults to the first text channel).</p></div></div>
+      <div class="card"><h2>Setup steps</h2><ol style="line-height:1.9;margin:0;padding-left:20px">
+        <li>Go to <b>discord.com/developers/applications</b> → New Application.</li>
+        <li><b>Bot</b> tab → Reset Token → copy it into <span class="code">DISCORD_BOT_TOKEN</span>.</li>
+        <li><b>OAuth2</b> tab → copy Client ID / Client Secret into the env vars, and add this <b>Redirect</b>:${cp(c.redirectUrl)}</li>
+        <li><b>General Information</b> → copy <b>Public Key</b> into <span class="code">DISCORD_PUBLIC_KEY</span> and set <b>Interactions Endpoint URL</b> to:${cp(c.interactionsUrl)}<span class="mut">(set this after the env vars are saved and the site has redeployed — Discord tests it immediately)</span></li>
+        <li>In Discord: User Settings → Advanced → Developer Mode on → right-click your server → Copy Server ID → <span class="code">DISCORD_GUILD_ID</span>.</li>
+        <li>Add the bot to your server${c.botInviteUrl ? `: <a class="btn sm red" target="_blank" href="${esc(c.botInviteUrl)}">Add bot to server</a>` : ' (button appears once the Client ID is set)'}. In Server Settings → Roles, drag the bot's role <b>above</b> the roles it should hand out.</li></ol></div>
+      <div class="card"><h2>Actions</h2><div class="row"><button class="btn red" data-act="dCommands" ${ok ? '' : 'disabled'}>Register slash commands</button><button class="btn" data-act="dInvite" ${ok ? '' : 'disabled'}>Create invite link</button><button class="btn" data-act="dTeams" ${ok && t.teams.length ? '' : 'disabled'}>Create team roles &amp; channels</button></div>
+        ${c.invite ? `<h3>Invite link</h3>${cp(c.invite)}` : ''}${dResult ? `<h3>Result</h3><pre style="white-space:pre-wrap;margin:0" class="mut">${esc(dResult)}</pre>` : ''}
+        <p class="mut">Team roles go to players who verified with Discord (✓ in the Players tab). Running it again only adds missing members — channels aren't duplicated.</p></div>`;
+  },
   settings(t) {
     return `<div class="card"><h2>Tournament</h2><div class="row"><input id="sn" value="${esc(t.name)}" data-change="rename">
       <label>Default <select data-change="bo">${[1, 3, 5].map(n => `<option ${t.bo === n ? 'selected' : ''} value="${n}">BO${n}</option>`).join('')}</select></label>
@@ -277,7 +328,7 @@ function render() {
   $('#sel').style.display = t ? '' : 'none';
   $('#tabs').style.display = t ? '' : 'none';
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
-  $('#main').innerHTML = t ? (views[S.tab] || views.overview)(t) : '<div class="empty"><h2>No tournaments yet</h2><p>Create one to manage teams, brackets, party codes and map vetoes.</p></div>';
+  $('#main').innerHTML = t ? (views[S.tab] || views.overview)(t) : '<div class="empty"><h2>No tournaments yet</h2><p>Create one to manage teams, brackets, party codes and map vetoes.</p><button class="btn red" data-act="demoT">Load demo tournament</button></div>';
   renderModal();
   placePreview();
   save();
@@ -409,9 +460,14 @@ const actions = {
   acceptSignup: async d => { const x = pending.find(q => q.id === d.id), t = cur(); if (!x) return; addFromSignup(t, x); pending = pending.filter(q => q.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
   acceptAll: async () => { const t = cur(), list = pending.filter(q => q.tid === t.id); list.forEach(x => addFromSignup(t, x)); pending = pending.filter(q => q.tid !== t.id); render(); toast(list.length + ' players added'); for (const x of list) { try { await api('/api/signups/' + x.id, { method: 'DELETE' }); } catch {} } },
   rejectSignup: async d => { pending = pending.filter(q => q.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
+  dRefresh: () => { dcfg = null; render(); },
+  dCommands: async () => { try { await api('/api/admin/discord/commands', { method: 'POST' }); dResult = 'Slash commands registered: /verify /invite /team'; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
+  dInvite: async () => { try { const r = await api('/api/admin/discord/invite', { method: 'POST' }); dcfg.invite = r.invite; dResult = 'Invite created: ' + r.invite; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
+  dTeams: async () => { save(); await new Promise(r => setTimeout(r, 600)); try { const r = await api('/api/admin/discord/teams', { method: 'POST', body: JSON.stringify({ tid: cur().id }) }); dResult = r.results.map(x => `${x.team}: ${x.added} given the role${x.missing ? `, ${x.missing} not verified / not in server` : ''}`).join('\n'); } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
+  demoT: () => { const t = makeDemo(); S.list.push(t); S.cur = t.id; S.tab = 'overview'; render(); toast('Demo tournament created'); },
   delT: () => { if (confirm('Delete this tournament?')) { S.list = S.list.filter(t => t.id !== S.cur); S.cur = S.list[0]?.id || null; render(); } }
 };
-function addFromSignup(t, x) { if (!t.players.some(p => p.riotId.toLowerCase() === x.riotId.toLowerCase())) t.players.push({ id: uid(), riotId: x.riotId, discord: x.discord, rank: x.rank, role: x.role, agent: x.agent || '', party: x.party || '', teamName: x.teamName || '', teamId: null }); }
+function addFromSignup(t, x) { if (!t.players.some(p => p.riotId.toLowerCase() === x.riotId.toLowerCase())) t.players.push({ id: uid(), riotId: x.riotId, discord: x.discord, rank: x.rank, role: x.role, agent: x.agent || '', party: x.party || '', teamName: x.teamName || '', discordId: x.discordId || '', teamId: null }); }
 async function loadPending(silent) { try { pending = await api('/api/signups'); if (!silent) toast(pending.length + ' pending'); const a = document.activeElement; if (silent && a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return; if (['players', 'overview'].includes(S.tab) && !modal && !pmodal) render(); } catch (e) { if (!silent) toast('Failed: ' + e.message); } }
 setInterval(() => { if (!document.hidden) loadPending(true); }, 20000);
 async function obsAuto(ev) {

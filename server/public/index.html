@@ -82,7 +82,7 @@ h2{margin:0 0 14px;font-size:13px;text-transform:uppercase;letter-spacing:2px;co
 .sgrid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px;align-items:start}
 label{display:block;margin:14px 0 6px;color:var(--mut);font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.ok{color:var(--grn);font-weight:700}.err{color:var(--red);font-weight:700}
+.ok{color:var(--grn);font-weight:700}.dbtn{background:#5865f2;border-color:#5865f2;color:#fff;justify-content:center;width:100%}.dbtn:hover{background:#4752c4}.vok{flex:1;padding:10px 12px;border-radius:8px;background:#1d3a35;color:var(--grn)}.row2{display:flex;gap:10px;align-items:center}.err{color:var(--red);font-weight:700}
 .prog{height:10px;background:var(--bg2);border-radius:999px;overflow:hidden;border:1px solid var(--line)}.prog i{display:block;height:100%;background:linear-gradient(90deg,var(--red),#ff8a6a)}
 .how{display:flex;gap:12px;margin:12px 0}.how .n{flex:none;width:28px;height:28px;border-radius:50%;background:#ff465522;color:var(--red);display:flex;align-items:center;justify-content:center;font-size:13px}
 pre{white-space:pre-wrap;margin:0;font:inherit}
@@ -100,7 +100,7 @@ footer{border-top:1px solid var(--line);color:var(--mut);font-size:13px;text-ali
 <script src="/vt.js"></script>
 <script>
 const $=s=>document.querySelector(s),esc=VT.E;
-let D={tournaments:[],signupCounts:{}},cur=null,tab='bracket',msg='',statSort='acs',cdTimer=null;
+let DS={enabled:false,invite:'',user:null},D={tournaments:[],signupCounts:{}},cur=null,tab=location.hash==='#signup'?'signup':'bracket',msg='',statSort='acs',cdTimer=null;
 const T=()=>D.tournaments.find(t=>t.id===cur);
 const tn=(t,id)=>t.teams.find(x=>x.id===id);
 const R=t=>Math.max(...t.matches.map(m=>m.r))+1;
@@ -136,7 +136,7 @@ const tabs={
   const o=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('');
   return `<div class="sgrid"><div class="card"><h2>Player signup</h2>
   <form id="su"><label>Riot ID</label><input name="riotId" maxlength="40" placeholder="Name#TAG" required>
-  <label>Discord</label><input name="discord" maxlength="60" placeholder="username" required>
+  ${DS.enabled?(DS.user?`<label>Discord</label><div class="row2"><span class="vok">✓ Verified as <b>${esc(DS.user.name)}</b></span><button type="button" class="btn" data-dlogout style="padding:6px 12px">Not you?</button></div>`:`<label>Discord</label><a class="btn dbtn" href="/auth/discord">Verify with Discord</a><p class="mut" style="margin:6px 0 0;font-size:13px">${t.requireDiscord?'Required — you\'ll also be added to the tournament Discord server.':'Recommended — adds you to the tournament Discord server.'}</p>${t.requireDiscord?'':'<input name="discord" maxlength="60" placeholder="or type your Discord username" style="margin-top:8px">'}`):'<label>Discord</label><input name="discord" maxlength="60" placeholder="username" required>'}
   <div class="two"><div><label>Current rank</label><select name="rank">${o(VT.RANKS,'Unranked')}</select></div><div><label>Preferred role</label><select name="role">${o(VT.ROLES,'Flex')}</select></div></div>
   <label>Main agent <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="agent" list="ag" maxlength="20"><datalist id="ag">${VT.AGENTS.map(a=>`<option value="${a}">`).join('')}</datalist>
   <div class="two"><div><label>Party name <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="party" maxlength="40" placeholder="Same as your friends"></div><div><label>Team name <span style="text-transform:none;letter-spacing:0">(full 5-stacks)</span></label><input name="teamName" maxlength="40"></div></div>
@@ -160,7 +160,7 @@ function render(){const t=T();$('#sel').innerHTML=D.tournaments.map(x=>`<option 
   $('#main').innerHTML=`<section class="hero"><span class="status ${st[1]}">${st[0]}</span><h1>${esc(t.name)}</h1>
     <div class="meta">${t.startDate?`<span>📅 <b>${esc(when(t.startDate))}</b></span>`:''}<span>Format <b>BO${t.bo}</b> · Final <b>BO${t.finalsBo}</b></span><span>Single elimination</span></div>
     ${future?'<div class="cd" id="cd"></div>':''}
-    <div class="cta">${t.signupsOpen&&tab!=='signup'?'<button class="btn red" data-t="signup">Sign up now →</button>':''}<button class="btn" data-t="bracket">View bracket</button></div></section>
+    <div class="cta">${t.signupsOpen&&tab!=='signup'?'<button class="btn red" data-t="signup">Sign up now →</button>':''}<button class="btn" data-t="bracket">View bracket</button>${DS.invite?`<a class="btn dbtn" style="width:auto" href="${esc(DS.invite)}" target="_blank" rel="noopener">Join Discord</a>`:''}</div></section>
    <div class="strip"><div class="kpi"><b>${t.players.length}</b><span>Players</span></div><div class="kpi"><b>${t.teams.length}</b><span>Teams</span></div><div class="kpi"><b>${played}<span class="mut" style="font-size:16px">/${total||0}</span></b><span>Matches played</span></div><div class="kpi"><b>${live.length}</b><span>Live now</span></div></div>
    ${live.map(m=>{const c=m.cur||{},rd=c.ra!==''&&c.ra!=null;return `<div class="live" style="--a:${colr(t,m.a,0)};--b:${colr(t,m.b,1)}"><div class="livehd"><span class="dot"></span> Live now · ${rn(t,m.r)} · BO${bo(t,m)}</div><div class="lrow"><div class="lt">${logo(t,m.a,44)}${esc(lab(t,m,'a'))}</div><div class="lsc"><div class="s">${esc(rd?c.ra:m.sa)}<i>:</i>${esc(rd?c.rb:m.sb)}</div><div class="m">${c.map?esc(c.map)+' · ':''}Series ${esc(m.sa||0)}–${esc(m.sb||0)}</div></div><div class="lt r">${esc(lab(t,m,'b'))}${logo(t,m.b,44)}</div></div></div>`}).join('')}
    ${t.description?`<div class="card"><h2>About</h2><pre>${esc(t.description)}</pre></div>`:''}
@@ -171,10 +171,13 @@ $('#nav').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.t;r
 $('#main').onclick=e=>{const b=e.target.closest('button[data-t]');if(b){tab=b.dataset.t;render();return}
   const h=e.target.closest('[data-sort]');if(h){statSort=h.dataset.sort;render();return}
   const r=e.target.closest('[data-pid]');if(r){const t=T(),o=VT.playerStats(t).find(x=>x.p.id===r.dataset.pid);if(o){$('#pd').innerHTML=`<div class="dh"><b>Player profile</b><button class="btn close" style="padding:4px 10px">✕</button></div><div class="db">${VT.profileHtml(t,o)}</div>`;$('#pd').showModal()}}};
+document.addEventListener('click',async e=>{if(e.target.closest('[data-dlogout]')){await fetch('/api/discord/logout',{method:'POST'});await loadDS();render()}});
+async function loadDS(){try{DS=await (await fetch('/api/discord/status')).json()}catch{}}
+{const q=new URLSearchParams(location.search).get('discord');if(q){msg=q==='ok'?'':q;history.replaceState(null,'',location.pathname+'#signup')}}
 $('#pd').onclick=e=>{if(e.target.closest('.close')||e.target===$('#pd'))$('#pd').close()};
 document.addEventListener('submit',async e=>{if(e.target.id!=='su')return;e.preventDefault();const f=e.target,b={tid:cur};new FormData(f).forEach((v,k)=>b[k]=v);
   const r=await fetch('/api/signups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
   const j=await r.json();msg=r.ok?'✓ You are signed up! The organiser will place you on a team.':(j.error||'Error');await load();$('#smsg')&&($('#smsg').className=r.ok?'ok':'err',$('#smsg').textContent=msg);if(r.ok)f.reset()});
-load();VT.loadMapArt().then(render);
+loadDS().then(load);VT.loadMapArt().then(render);
 const es=new EventSource('/api/events');es.addEventListener('update',load);setInterval(load,60000);
 </script></body></html>

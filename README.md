@@ -23,3 +23,16 @@ Riot has no public API for custom-game live data, so live scores are entered by 
 - **Maps:** art cards with pool toggle and pick/ban/played counts.
 - **On-air controller:** one browser source (`mode=program`) shows every graphic — starting soon (countdown), matchup, lineups, map veto, scorebug (round score, series pips, ATK/DEF), player stats, player spotlight, match summary with MVP, bracket, up next, BRB, thanks — plus casters and a ticker. *Auto* follows the match. Team logos/colours in the Teams tab.
 - **Broadcast tab:** connects to OBS (WebSocket, OBS 28+) from the browser on the OBS computer. *Go live* switches to your game scene and starts recording; ending the match stops recording and returns to the break scene. One click adds the three overlays and a Valorant game-capture source to OBS.
+
+## Discord bot
+Organizer panel → **Discord** tab has the full checklist and the URLs to paste into the Discord Developer Portal.
+- **Verify with Discord** on the signup form (OAuth2): proves identity, adds the player to your server, gives the Verified role. Optionally *require* it.
+- Slash commands over HTTP interactions (no always-on bot process): `/verify`, `/invite`, `/team` (roster, next match, party code — only visible to that player).
+- **Create team roles & channels**: a role + private text and voice channel per team; verified players get their team role.
+- Invite link on the public site.
+
+Env vars (server only, never commit them): `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `DISCORD_PUBLIC_KEY` (slash commands), optional `DISCORD_VERIFIED_ROLE_ID`, `DISCORD_INVITE_CHANNEL_ID`, `PUBLIC_URL`.
+Note: Discord needs slash-command replies within 3 seconds; a sleeping free Render instance can miss the first one.
+
+## Demo
+Sidebar → **Load demo tournament** creates 8 teams, results, a live match, vetoes and stats to try everything.

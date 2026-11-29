@@ -1,6 +1,7 @@
 'use strict';
 // Zero-dependency tournament server: public site + signup API + live updates (SSE).
 // Run standalone (node server.js) or embedded in the desktop app (require + createServer).
+const { createDiscord } = require('./discord.js');
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
 
 const str = (v, n) => String(v ?? '').slice(0, n);
@@ -22,7 +23,7 @@ function sanitize(body) {
   for (const t of (Array.isArray(body.tournaments) ? body.tournaments : []).slice(0, 50)) {
     out.push({
       id: str(t.id, 20), name: str(t.name, 100), bo: +t.bo || 1, finalsBo: +t.finalsBo || 1,
-      signupsOpen: !!t.signupsOpen, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
+      signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
       players: (t.players || []).slice(0, 1000).map(x => ({ id: str(x.id, 20), riotId: str(x.riotId, 40), rank: RANKS.includes(x.rank) ? x.rank : 'Unranked', role: ROLES.includes(x.role) ? x.role : 'Flex', agent: str(x.agent, 20), party: str(x.party, 40), teamId: x.teamId ? str(x.teamId, 20) : null })), description: str(t.description, 4000), startDate: str(t.startDate, 40),
       scene: SCENES.includes(t.scene) ? t.scene : 'auto', scenePlayer: str(t.scenePlayer, 20), casters: str(t.casters, 120), ticker: str(t.ticker, 240), featured: str(t.featured, 20),
       teams: (t.teams || []).slice(0, 256).map(x => ({ id: str(x.id, 20), name: str(x.name, 60), players: str(x.players, 600), logo: /^https?:\/\/[^\s"'<>]{1,300}$/.test(x.logo || '') ? x.logo : '', color: /^#[0-9a-fA-F]{6}$/.test(x.color || '') ? x.color : '' })),
@@ -75,6 +76,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
   setInterval(() => buckets.clear(), 3600e3).unref();
   const readBody = (req, max) => new Promise((res, rej) => { let b = '', n = 0; req.on('data', c => { n += c.length; if (n > max) { rej(new Error('too large')); req.destroy(); } else b += c; }); req.on('end', () => res(b)); req.on('error', rej); });
   const pub = path.join(__dirname, 'public');
+  const discord = createDiscord({ dataDir, adminFile: ADMIN_FILE, secret: crypto.createHash('sha256').update('discord:' + key).digest('hex') });
 
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x'), p = u.pathname;
@@ -94,6 +96,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         return json(200, { ok: true });
       }
       if (p === '/api/admin/info' && req.method === 'GET') { if (!admin()) return; const pt = server.address().port; return json(200, { port: pt, urls: lanAddresses().map(a => `http://${a}:${pt}`) }); }
+      if (await discord.handle(req, res, p, { json, readBody, admin })) return;
       if (p === '/api/maps' && req.method === 'GET') { const d = await getMapArt(); res.setHeader('Cache-Control', 'public, max-age=3600'); return json(200, d); }
       if (p === '/healthz') return json(200, { ok: true });
       if (p === '/api/state' && req.method === 'GET') return json(200, { tournaments: db.tournaments, signupCounts: Object.fromEntries(db.tournaments.map(t => [t.id, db.signups.filter(s => s.tid === t.id).length])) });
@@ -105,15 +108,19 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         if (b.website) return json(200, { ok: true }); // honeypot
         const t = db.tournaments.find(x => x.id === b.tid);
         if (!t || !t.signupsOpen) return json(400, { error: 'Signups are closed.' });
-        const party = str(b.party, 40).trim(), teamName = str(b.teamName, 40).trim(), riotId = str(b.riotId, 40).trim(), discord = str(b.discord, 60).trim(), agent = str(b.agent, 20).trim(), note = str(b.note, 200).trim();
+        const party = str(b.party, 40).trim(), teamName = str(b.teamName, 40).trim(), riotId = str(b.riotId, 40).trim(), discordIn = str(b.discord, 60).trim(), agent = str(b.agent, 20).trim(), note = str(b.note, 200).trim();
         const rank = RANKS.includes(b.rank) ? b.rank : 'Unranked', role = ROLES.includes(b.role) ? b.role : 'Flex';
         if (!RIOT_ID.test(riotId)) return json(400, { error: 'Enter your Riot ID like Name#TAG.' });
-        if (!discord) return json(400, { error: 'Discord is required so the organiser can contact you.' });
+        const dv = discord.verifiedUser(req);
+        if (t.requireDiscord && discord.enabled() && !dv) return json(400, { error: 'Verify with Discord first (button above the form).' });
+        const discordName = dv ? dv.name : discordIn;
+        if (dv && db.signups.some(x => x.tid === t.id && x.discordId === dv.id)) return json(400, { error: 'This Discord account has already signed up.' });
+        if (!discordName) return json(400, { error: 'Discord is required so the organiser can contact you.' });
         const lc = riotId.toLowerCase();
         if ((t.players || []).some(x => x.riotId.toLowerCase() === lc) || db.signups.some(x => x.tid === t.id && x.riotId.toLowerCase() === lc)) return json(400, { error: 'That Riot ID is already signed up.' });
         if (party) { const pk = party.toLowerCase(); if ((t.players || []).filter(x => (x.party || '').toLowerCase() === pk).length + db.signups.filter(x => x.tid === t.id && (x.party || '').toLowerCase() === pk).length >= 5) return json(400, { error: 'That party already has 5 players.' }); }
         if ((t.players || []).length + db.signups.filter(x => x.tid === t.id).length >= (t.maxPlayers || 50)) return json(400, { error: 'Signups are full.' });
-        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord, rank, role, agent, note, party, teamName, at: Date.now() }); persist(); broadcast();
+        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord: discordName, discordId: dv ? dv.id : '', rank, role, agent, note, party, teamName, at: Date.now() }); persist(); broadcast();
         return json(200, { ok: true });
       }
       if (p === '/api/signups' && req.method === 'GET') { if (!admin()) return; return json(200, db.signups); }
