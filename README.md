@@ -1,37 +1,27 @@
-# Valorant Tournament Organizer
+# Valorant Tournament Organizer (local website)
 
-Desktop app (Windows/Mac) + public tournament website.
+One small Node server, no dependencies:
+- **Organizer panel** → `http://localhost:3000/admin/` (teams, bracket, party codes, schedule, live scores, map vetoes, signups inbox, Discord summaries)
+- **Public site** → `http://localhost:3000/` (live bracket, live-now banner, matches/maps, teams, signup form)
+- **OBS overlay** → `http://localhost:3000/overlay.html?t=<tournamentId>`
 
-**App:** teams, seeded bracket with byes, party codes, schedule, live scores, BO1/BO3/BO5 map vetoes, signups inbox, Discord-ready match summaries. Data is saved to a file in the app's data folder with a daily backup (last 14 kept).
+## Run
+Install Node.js (nodejs.org), then double-click **`start.bat`** (Windows) or **`start.command`** (Mac), or:
 
-**Website:** live bracket, live-now banner, matches/maps, teams, signup form, OBS overlay (`/overlay.html?t=<tournamentId>`).
+    node server/server.js
 
-## Run the app
-    npm install
-    npm start
+It opens the organizer panel and prints the addresses. Players on your Wi-Fi/LAN use the "Players on your network" address (allow Node through the firewall on private networks the first time).
 
-Build installers: `npm run build:win` / `npm run build:mac`, or run the **Build apps** workflow on GitHub (artifacts at the bottom of the run).
+## Data & security
+- Everything is in `server/data/` (`organizer.json` = your tournaments, `data.json` = published site + signups, `backups/` = daily copies, last 14). Back this folder up.
+- The organizer panel opens without a login **only from the computer running the server**. Other devices need the admin key (printed on start, stored in `server/data/key.txt`, or set `ADMIN_KEY`).
+- Signups are rate-limited with a bot trap; contacts are never public; party codes are hidden unless you tick *Show party codes publicly*.
 
-## Host the site on your own network
-**Easiest — inside the app:** Settings → **Host on my network** → Start hosting. The app shows URLs like `http://192.168.1.20:3000` for players on your Wi-Fi/LAN. Tick *Start hosting automatically* to have it on whenever the app is open. Allow the firewall prompt on private networks the first time. Signups and data live on that computer (Settings → Open data folder).
+Env vars: `PORT` (3000), `HOST` (0.0.0.0; use 127.0.0.1 for this-computer-only), `DATA_DIR`, `ADMIN_KEY`, `NO_OPEN=1` (don't open the browser).
 
-**Standalone server (always-on PC / Raspberry Pi / NAS):**
+## Always-on / other hosting
+- **Docker:** `cd server && echo "ADMIN_KEY=choose-a-long-secret" > .env && docker compose up -d` (data in `server/data`). Open `/admin/` and enter the key.
+- **Internet access:** forward the port, or use a tunnel (Cloudflare Tunnel, Tailscale Funnel) with HTTPS. Tunneled requests always require the admin key.
+- **Render:** `render.yaml` works, but the free tier loses data when it sleeps.
 
-    cd server
-    ADMIN_KEY=your-secret-key node server.js        # Windows: start.bat   Mac/Linux: ./start.sh
-
-**Docker:**
-
-    cd server
-    echo "ADMIN_KEY=your-secret-key" > .env
-    docker compose up -d
-
-Then in the app: Settings → *Or use an online server* → enter the server URL (`http://<server-ip>:3000`) and the key. Data is stored in `server/data/`.
-
-Env vars: `ADMIN_KEY` (required, 8+ chars), `PORT` (3000), `HOST` (0.0.0.0), `DATA_DIR`.
-
-**From the internet:** forward the port on your router, or use a tunnel (Cloudflare Tunnel, Tailscale Funnel) and put HTTPS in front. Render also works via `render.yaml` (free tier loses data when it sleeps; use a paid plan + disk for real events).
-
-## Notes
-- Riot offers no public API for custom-game live data, so live scores are entered by the organiser (● Go live → Update live score → Save final result).
-- Signups are rate-limited, honeypot-protected, and names/contacts are never shown publicly. Party codes are hidden unless you tick *Show party codes publicly*.
+Riot has no public API for custom-game live data, so live scores are entered by the organiser (● Go live → Update live score → Save final result).

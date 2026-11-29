@@ -20,8 +20,8 @@ const pubState = () => ({ tournaments: S.list.map(t => ({ id: t.id, name: t.name
   teams: t.teams.map(x => ({ id: x.id, name: x.name, players: x.players })),
   matches: t.matches.map(m => ({ id: m.id, r: m.r, i: m.i, a: m.a, b: m.b, sa: m.sa, sb: m.sb, winner: m.winner, bye: m.bye, live: !!m.live, time: m.time, code: m.code, veto: m.veto && { steps: m.veto.steps } })) })) });
 const api = (path, opt = {}) => fetch(base() + path, { ...opt, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.site.key.trim() } }).then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); });
-async function pushNow() { if (!S.site.url || !S.site.key) return toast('Set website URL + key in Settings'); setSync('⟳ syncing'); try { await api('/api/state', { method: 'PUT', body: JSON.stringify(pubState()) }); setSync('● site synced ' + new Date().toLocaleTimeString()); } catch (e) { setSync('✕ sync failed: ' + e.message); } }
-function schedulePush() { if (!S.site.auto || !S.site.url || !S.site.key) return; clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 1200); }
+async function pushNow() { if (!S.site.url || (!S.site.key && !S.site.local)) return toast('Set website URL + key in Settings'); setSync('⟳ syncing'); try { await api('/api/state', { method: 'PUT', body: JSON.stringify(pubState()) }); setSync('● site synced ' + new Date().toLocaleTimeString()); } catch (e) { setSync('✕ sync failed: ' + e.message); } }
+function schedulePush() { if (!S.site.auto || !S.site.url || (!S.site.key && !S.site.local)) return; clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 1200); }
 const cur = () => S.list.find(t => t.id === S.cur);
 const toast = msg => { const el = $('#toast'); el.textContent = msg; el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 1400); };
 const copy = async txt => { try { await navigator.clipboard.writeText(txt); toast('Copied'); } catch { toast('Copy failed'); } };
@@ -80,7 +80,7 @@ const views = {
   overview(t) {
     const ms = t.matches.filter(m => !m.bye), done = ms.filter(m => m.winner).length, live = ms.filter(m => m.live);
     const ready = ms.filter(m => !m.winner && m.a && m.b), nxt = ready.filter(m => !m.live).sort((a, b) => (a.time || '9').localeCompare(b.time || '9') || a.r - b.r).slice(0, 6);
-    const sp = pending.filter(x => x.tid === t.id).length, synced = !!(S.site.url && S.site.key);
+    const sp = pending.filter(x => x.tid === t.id).length, synced = !!(S.site.url && (S.site.key || S.site.local));
     const steps = [[t.teams.length >= 2, 'Add teams', 'teams'], [t.generated, 'Generate the bracket', 'bracket'], [t.generated && ready.length > 0 && ready.every(m => m.code), 'Set a party code on every ready match', 'matches'], [synced, 'Publish to a website', 'settings'], [t.signupsOpen, 'Open signups for players', 'settings']];
     const line = m => `<div class="team"><div class="grow"><b>${esc(label(t, m, 'a'))}</b> <span class="mut">vs</span> <b>${esc(label(t, m, 'b'))}</b><small>${t.generated ? roundName(t, m.r) : ''} ${m.time ? '· ' + esc(m.time.replace('T', ' ')) : ''}</small></div>${m.live ? '<span class="tag live">LIVE ' + esc(m.sa) + '–' + esc(m.sb) + '</span>' : ''}<button class="btn sm" data-act="open" data-id="${m.id}">Open</button></div>`;
     const urls = hostInfo && hostInfo.running ? hostInfo.urls : (S.site.url ? [S.site.url] : []);
@@ -141,25 +141,15 @@ const views = {
       <label class="chk"><input type="checkbox" data-change="tfield" data-k="signupsOpen" ${t.signupsOpen ? 'checked' : ''}>Signups open</label>
       <label class="chk"><input type="checkbox" data-change="tfield" data-k="publicCodes" ${t.publicCodes ? 'checked' : ''}>Show party codes publicly</label></div></div>
       ${D ? hostCard() : ''}
-      <div class="card"><h2>${D ? 'Or use an online server' : 'Website sync'}</h2><div class="row"><input data-change="sfield" data-k="url" placeholder="https://your-site.com" value="${esc(S.site.url)}" style="width:300px">
-      <input type="password" data-change="sfield" data-k="key" placeholder="Admin key" value="${esc(S.site.key)}">
-      <label class="chk"><input type="checkbox" data-change="sfield" data-k="auto" ${S.site.auto ? 'checked' : ''}>Auto-sync</label>
-      <button class="btn red" data-act="pushNow">Sync now</button></div><p class="mut">Pushes teams, bracket, live scores and vetoes to your site on every change.</p></div>
       <div class="card"><h2>Data</h2><div class="row"><button class="btn" data-act="export">Export all (JSON)</button><button class="btn" data-act="import">Import</button>
       <button class="btn" data-act="delT" style="color:var(--red)">Delete this tournament</button></div><input type="file" id="file" accept=".json" hidden></div>`;
   }
 };
 function hostCard() {
-  const h = hostInfo || { running: false, port: 3000, urls: [], autostart: false };
-  return `<div class="card"><h2>Host on my network</h2>
-    ${h.running ? `<p><span class="tag done">● Running</span> Players on your Wi-Fi/LAN can open:</p>
-      ${[`http://localhost:${h.port}`, ...h.urls].map(u => `<div class="row" style="margin:4px 0"><span class="code grow">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button></div>`).join('')}
-      <div class="sp"></div><button class="btn" data-act="hostStop">Stop hosting</button>`
-    : `<div class="row"><label>Port <input type="number" id="hp" value="${h.port}" style="width:90px"></label><button class="btn red" data-act="hostStart">Start hosting</button></div>
-      <p class="mut">Runs the public site inside this app. Your bracket, live scores and signups are served from this computer.</p>`}
-    <label class="chk" style="margin-top:8px"><input type="checkbox" data-change="hostauto" ${h.autostart ? 'checked' : ''}>Start hosting automatically when the app opens</label>
-    <p class="mut">Keep this computer on while players use the site. The first time, allow the app through the firewall (private networks). To reach it from the internet, use a tunnel such as Cloudflare Tunnel or Tailscale Funnel, or forward the port on your router.</p>
-    <button class="btn sm" data-act="openData">Open data folder</button></div>`;
+  const urls = (hostInfo && hostInfo.urls) || [];
+  return `<div class="card"><h2>Share on my network</h2><p class="mut">Players open one of these addresses. Keep this computer and the server running while the event is on. The first time, allow Node through the firewall (private networks).</p>
+    ${[location.origin, ...urls].map(u => `<div class="row" style="margin:4px 0"><span class="code grow">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button></div>`).join('')}
+    <p class="mut">This organizer panel only opens without a key from this computer. Other devices need the admin key. To reach it from the internet, use a tunnel (Cloudflare Tunnel, Tailscale Funnel) or forward the port on your router.</p></div>`;
 }
 function matchCard(t, m) {
   const row = s => { const win = m.winner && m.winner === m[s]; const lose = m.winner && !win && m[s]; return `<div class="t ${win ? 'w' : lose ? 'l' : ''}"><span>${esc(label(t, m, s))}</span><b>${m.bye ? '' : esc(m[s === 'a' ? 'sa' : 'sb'])}</b></div>`; };
@@ -254,9 +244,6 @@ const actions = {
   liveScore: d => { const m = M(d.id); m.sa = parseInt($('#sa').value) || 0; m.sb = parseInt($('#sb').value) || 0; m.live = true; render(); toast('Live score updated'); },
   endLive: d => { M(d.id).live = false; render(); },
   pushNow: () => pushNow(),
-  hostStart: async () => { const r = await D.hostStart({ port: +($('#hp')?.value) || undefined }); hostInfo = r; if (!r.ok) return (toast(r.error), render()); S.site = { url: 'http://localhost:' + r.port, key: r.key, auto: true, local: true }; render(); pushNow(); },
-  hostStop: async () => { hostInfo = await D.hostStop(); if (S.site.local) S.site = { url: '', key: '', auto: true }; setSync(''); render(); },
-  openData: () => D.openFolder(),
   fetchSignups: async () => { try { pending = await api('/api/signups'); render(); toast(pending.length + ' signups'); } catch (e) { toast('Failed: ' + e.message); } },
   acceptSignup: async d => { const x = pending.find(s => s.id === d.id), t = cur(); if (!x || t.generated) return; t.teams.push({ id: uid(), name: x.team, players: x.players }); pending = pending.filter(s => s.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
   rejectSignup: async d => { pending = pending.filter(s => s.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
@@ -268,7 +255,6 @@ const changes = {
   pool: el => { const t = cur(); t.pool = S.allMaps.filter(m => m === el.dataset.map ? el.checked : t.pool.includes(m)); render(); },
   tfield: el => { const t = cur(); t[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; render(); },
   sfield: el => { S.site[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; render(); },
-  hostauto: async el => { hostInfo = await D.hostSet({ autostart: el.checked }); },
   rename: el => { cur().name = el.value.trim() || cur().name; render(); },
   bo: el => { cur().bo = +el.value; render(); },
   fbo: el => { cur().finalsBo = +el.value; render(); }
@@ -283,9 +269,8 @@ $('#dlg').addEventListener('close', () => { if (modal) { modal = null; render();
 render();
 schedulePush();
 (async () => {
-  if (!D) return;
-  hostInfo = await D.hostStatus();
-  if (hostInfo.autostart && !hostInfo.running) hostInfo = await D.hostStart();
-  if (hostInfo.running) { S.site = { url: 'http://localhost:' + hostInfo.port, key: hostInfo.key, auto: true, local: true }; pushNow(); }
-  render();
+  const info = await D.info().catch(() => ({ urls: [] }));
+  hostInfo = { running: true, port: info.port, urls: info.urls || [], autostart: false };
+  S.site = { url: location.origin, key: D.key(), auto: true, local: true };
+  pushNow(); render();
 })();

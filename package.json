@@ -1,64 +1,8 @@
 {
   "name": "valorant-organizer",
-  "productName": "Valorant Tournament Organizer",
-  "version": "1.1.0",
-  "description": "Organise Valorant tournaments: teams, brackets, party codes, map vetoes.",
-  "main": "main.js",
-  "author": "Valorant Organizer",
-  "scripts": {
-    "start": "electron .",
-    "build:mac": "electron-builder --mac --publish never",
-    "build:win": "electron-builder --win --publish never",
-    "build": "electron-builder --mac --win --publish never"
-  },
-  "build": {
-    "appId": "com.valorantorganizer.app",
-    "productName": "Valorant Tournament Organizer",
-    "files": [
-      "main.js",
-      "preload.js",
-      "build/icon.png",
-      "src/**/*",
-      "server/server.js",
-      "server/package.json",
-      "server/public/**/*",
-      "package.json"
-    ],
-    "mac": {
-      "category": "public.app-category.utilities",
-      "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
-      ]
-    },
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "icon": "build/icon.png",
-    "directories": {
-      "buildResources": "build"
-    }
-  },
-  "devDependencies": {
-    "electron": "^45.5.0",
-    "electron-builder": "^26.18.0"
-  }
+  "version": "2.0.0",
+  "description": "Valorant tournament organizer as a local website: admin panel + public site.",
+  "private": true,
+  "scripts": { "start": "node server/server.js" },
+  "engines": { "node": ">=18" }
 }

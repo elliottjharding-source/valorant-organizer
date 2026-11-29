@@ -35,7 +35,7 @@ function sanitize(body) {
 function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = console.log }) {
   if (!key || key.length < 8) throw new Error('ADMIN_KEY must be at least 8 characters.');
   fs.mkdirSync(dataDir, { recursive: true });
-  const FILE = path.join(dataDir, 'data.json');
+  const FILE = path.join(dataDir, 'data.json'), ADMIN_FILE = path.join(dataDir, 'organizer.json');
   let db = { tournaments: [], signups: [] };
   try { db = Object.assign(db, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch {}
   const persist = () => { const tmp = FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(db)); fs.renameSync(tmp, FILE); };
@@ -43,7 +43,9 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
   const broadcast = () => clients.forEach(r => r.write('event: update\ndata: 1\n\n'));
   const ping = setInterval(() => clients.forEach(r => r.write(': ping\n\n')), 25000); ping.unref();
   const keyHash = crypto.createHash('sha256').update(key).digest();
-  const authed = req => { const h = (req.headers.authorization || '').replace(/^Bearer /, ''); return crypto.timingSafeEqual(crypto.createHash('sha256').update(h).digest(), keyHash); };
+  const isLocal = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) && !['x-forwarded-for', 'forwarded', 'x-real-ip', 'cf-connecting-ip', 'x-forwarded-host'].some(h => req.headers[h]);
+  const authed = req => { if (isLocal(req)) return true; return keyOk(req); };
+  const keyOk = req => { const h = (req.headers.authorization || '').replace(/^Bearer /, ''); return crypto.timingSafeEqual(crypto.createHash('sha256').update(h).digest(), keyHash); };
   const buckets = new Map();
   const over = (kind, ip, max, windowMs) => { const k = kind + ip, now = Date.now(), a = (buckets.get(k) || []).filter(t => now - t < windowMs); a.push(now); buckets.set(k, a); return a.length > max; };
   setInterval(() => buckets.clear(), 3600e3).unref();
@@ -57,8 +59,17 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('Content-Security-Policy', CSP);
     res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type'); res.setHeader('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-    const admin = () => { if (over('auth', ip, 30, 600e3)) { json(429, { error: 'Too many attempts.' }); return false; } if (!authed(req)) { json(401, { error: 'bad key' }); return false; } return true; };
+    const admin = () => { if (isLocal(req)) return true; if (over('auth', ip, 30, 600e3)) { json(429, { error: 'Too many attempts.' }); return false; } if (!authed(req)) { json(401, { error: 'bad key' }); return false; } return true; };
     try {
+      if (p === '/api/admin/store' && req.method === 'GET') { if (!admin()) return; let d = null; try { d = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); } catch {} return json(200, { data: d }); }
+      if (p === '/api/admin/store' && req.method === 'PUT') {
+        if (!admin()) return; const body = await readBody(req, 20e6); JSON.parse(body); // validate
+        const tmp = ADMIN_FILE + '.tmp'; fs.writeFileSync(tmp, body); fs.renameSync(tmp, ADMIN_FILE);
+        const day = new Date().toISOString().slice(0, 10), bd = path.join(dataDir, 'backups'), bf = path.join(bd, day + '.json');
+        try { fs.mkdirSync(bd, { recursive: true }); if (!fs.existsSync(bf)) { fs.writeFileSync(bf, body); const all = fs.readdirSync(bd).sort(); all.slice(0, Math.max(0, all.length - 14)).forEach(f => fs.unlinkSync(path.join(bd, f))); } } catch {}
+        return json(200, { ok: true });
+      }
+      if (p === '/api/admin/info' && req.method === 'GET') { if (!admin()) return; const pt = server.address().port; return json(200, { port: pt, urls: lanAddresses().map(a => `http://${a}:${pt}`) }); }
       if (p === '/healthz') return json(200, { ok: true });
       if (p === '/api/state' && req.method === 'GET') return json(200, { tournaments: db.tournaments, signupCounts: Object.fromEntries(db.tournaments.map(t => [t.id, db.signups.filter(s => s.tid === t.id).length])) });
       if (p === '/api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': ok\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
@@ -80,7 +91,8 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/api/signups' && req.method === 'GET') { if (!admin()) return; return json(200, db.signups); }
       if (p.startsWith('/api/signups/') && req.method === 'DELETE') { if (!admin()) return; const id = p.split('/').pop(); db.signups = db.signups.filter(s => s.id !== id); persist(); broadcast(); return json(200, { ok: true }); }
       if (p.startsWith('/api/')) return json(404, { error: 'not found' });
-      const f = path.join(pub, p === '/' ? 'index.html' : path.normalize(p).replace(/^(\.\.[/\\])+/, ''));
+      if (p === '/admin') { res.writeHead(301, { Location: '/admin/' }); return res.end(); }
+      const f = path.join(pub, path.normalize(p.endsWith('/') ? p + 'index.html' : p).replace(/^(\.\.[/\\])+/, ''));
       if (!f.startsWith(pub) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end('Not found'); }
       res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' }); fs.createReadStream(f).pipe(res);
     } catch (e) { json(400, { error: 'bad request' }); }
@@ -97,8 +109,17 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
 module.exports = { createServer, lanAddresses };
 
 if (require.main === module) {
-  const port = +process.env.PORT || 3000;
-  createServer({ port, host: process.env.HOST || '0.0.0.0', key: process.env.ADMIN_KEY, dataDir: process.env.DATA_DIR || path.join(__dirname, 'data') })
-    .then(s => { console.log(`Tournament site running.\n  This computer:  http://localhost:${s.port}`); s.lan.forEach(a => console.log(`  On your network: http://${a}:${s.port}`)); })
-    .catch(e => { console.error(e.message); process.exit(1); });
+  const port = +process.env.PORT || 3000, dataDir = process.env.DATA_DIR || path.join(__dirname, 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+  let key = process.env.ADMIN_KEY; const kf = path.join(dataDir, 'key.txt');
+  if (!key) { try { key = fs.readFileSync(kf, 'utf8').trim(); } catch {} }
+  if (!key) { key = crypto.randomBytes(18).toString('base64url'); fs.writeFileSync(kf, key); }
+  createServer({ port, host: process.env.HOST || '0.0.0.0', key, dataDir })
+    .then(s => {
+      console.log(`\nValorant Tournament Organizer is running.\n  Organizer panel (this computer): http://localhost:${s.port}/admin/\n  Public site:                     http://localhost:${s.port}/`);
+      s.lan.forEach(a => console.log(`  Players on your network:         http://${a}:${s.port}/`));
+      console.log(`  Admin key for other devices:     ${key}   (also in ${kf})\n`);
+      if (!process.env.NO_OPEN) { const { exec } = require('child_process'); const u = `http://localhost:${s.port}/admin/`; exec(process.platform === 'win32' ? `start "" "${u}"` : process.platform === 'darwin' ? `open "${u}"` : `xdg-open "${u}"`, () => {}); }
+    })
+    .catch(e => { console.error(e.code === 'EADDRINUSE' ? `Port ${port} is already in use. Set PORT=3001 (or another).` : e.message); process.exit(1); });
 }
