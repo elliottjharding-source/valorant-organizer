@@ -8,6 +8,7 @@ const DEFAULT_POOL = ['Abyss', 'Ascent', 'Bind', 'Haven', 'Lotus', 'Split', 'Sun
 
 const D = window.desk || null;
 let S = (() => { try { const raw = (D && D.loadData()) || localStorage.getItem(KEY); const s = JSON.parse(raw); if (s && s.list) return s; } catch {} return { list: [], cur: null, tab: 'teams', allMaps: ALL_MAPS.slice() }; })();
+if (window.__locked) throw new Error('locked');
 S.allMaps = S.allMaps || ALL_MAPS.slice();
 let modal = null; // open match id
 const save = () => { const j = JSON.stringify(S); try { D ? D.saveData(j) : localStorage.setItem(KEY, j); } catch {} schedulePush(); };
@@ -146,10 +147,10 @@ const views = {
   }
 };
 function hostCard() {
-  const urls = (hostInfo && hostInfo.urls) || [];
-  return `<div class="card"><h2>Share on my network</h2><p class="mut">Players open one of these addresses. Keep this computer and the server running while the event is on. The first time, allow Node through the firewall (private networks).</p>
+  const lan = /^(localhost|\d+\.\d+\.\d+\.\d+)$/.test(location.hostname), urls = lan ? ((hostInfo && hostInfo.urls) || []) : [];
+  return `<div class="card"><h2>Public site</h2><p class="mut">Share this address with players. It shows the live bracket, matches, teams and the signup form.</p>
     ${[location.origin, ...urls].map(u => `<div class="row" style="margin:4px 0"><span class="code grow">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button></div>`).join('')}
-    <p class="mut">This organizer panel only opens without a key from this computer. Other devices need the admin key. To reach it from the internet, use a tunnel (Cloudflare Tunnel, Tailscale Funnel) or forward the port on your router.</p></div>`;
+    <p class="mut">Organizer login: your admin key. Your data is saved on the server and mirrored in this browser. Use <b>Export all</b> below for a backup file.</p></div>`;
 }
 function matchCard(t, m) {
   const row = s => { const win = m.winner && m.winner === m[s]; const lose = m.winner && !win && m[s]; return `<div class="t ${win ? 'w' : lose ? 'l' : ''}"><span>${esc(label(t, m, s))}</span><b>${m.bye ? '' : esc(m[s === 'a' ? 'sa' : 'sb'])}</b></div>`; };

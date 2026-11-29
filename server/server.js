@@ -116,10 +116,9 @@ if (require.main === module) {
   if (!key) { key = crypto.randomBytes(18).toString('base64url'); fs.writeFileSync(kf, key); }
   createServer({ port, host: process.env.HOST || '0.0.0.0', key, dataDir })
     .then(s => {
-      console.log(`\nValorant Tournament Organizer is running.\n  Organizer panel (this computer): http://localhost:${s.port}/admin/\n  Public site:                     http://localhost:${s.port}/`);
+      console.log(`\nValorant Tournament Organizer is running.\n  Organizer panel: http://localhost:${s.port}/admin/\n  Public site:                     http://localhost:${s.port}/`);
       s.lan.forEach(a => console.log(`  Players on your network:         http://${a}:${s.port}/`));
       console.log(`  Admin key for other devices:     ${key}   (also in ${kf})\n`);
-      if (!process.env.NO_OPEN) { const { exec } = require('child_process'); const u = `http://localhost:${s.port}/admin/`; exec(process.platform === 'win32' ? `start "" "${u}"` : process.platform === 'darwin' ? `open "${u}"` : `xdg-open "${u}"`, () => {}); }
     })
     .catch(e => { console.error(e.code === 'EADDRINUSE' ? `Port ${port} is already in use. Set PORT=3001 (or another).` : e.message); process.exit(1); });
 }
