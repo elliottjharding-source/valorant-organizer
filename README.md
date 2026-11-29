@@ -17,7 +17,9 @@ Any Node 18+ host: `node server/server.js` with env `ADMIN_KEY`, `PORT`, `DATA_D
 Riot has no public API for custom-game live data, so live scores are entered by the organiser (● Go live → Update live score → Save final result).
 
 ## Players, stats, maps, broadcast
-- **Signups are per player** (Riot ID, Discord, rank, role). Organizer: Players tab → accept → *Auto-balance teams* (snake draft by rank) or build teams by hand.
+- **Signups are per player** (Riot ID, Discord, rank, role, optional party name). Friends enter the same party name to stay together (duo, trio, 4-stack, full team; max 5).
+- **Team maker** (Players tab): keeps parties together, fills teams to 5 (4+1, 3+2, 2+2+1…), tops up existing short teams, balances solos by rank, previews before applying.
 - **Stats:** open a match → *Player stats* (agent, K, D, A, ACS). Leaderboard + player profiles on the Stats tab and the public Players tab.
 - **Maps:** art cards with pool toggle and pick/ban/played counts.
+- **On-air controller:** one browser source (`mode=program`) shows every graphic — starting soon (countdown), matchup, lineups, map veto, scorebug (round score, series pips, ATK/DEF), player stats, player spotlight, match summary with MVP, bracket, up next, BRB, thanks — plus casters and a ticker. *Auto* follows the match. Team logos/colours in the Teams tab.
 - **Broadcast tab:** connects to OBS (WebSocket, OBS 28+) from the browser on the OBS computer. *Go live* switches to your game scene and starts recording; ending the match stops recording and returns to the break scene. One click adds the three overlays and a Valorant game-capture source to OBS.

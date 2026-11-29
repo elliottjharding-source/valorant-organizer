@@ -73,6 +73,8 @@ const tabs={
   <label>Discord</label><input name="discord" maxlength="60" placeholder="username" required>
   <div class="two"><div><label>Current rank</label><select name="rank">${o(VT.RANKS,'Unranked')}</select></div><div><label>Preferred role</label><select name="role">${o(VT.ROLES,'Flex')}</select></div></div>
   <label>Main agent (optional)</label><input name="agent" list="ag" maxlength="20"><datalist id="ag">${VT.AGENTS.map(a=>`<option value="${a}">`).join('')}</datalist>
+  <div class="two"><div><label>Party name (optional)</label><input name="party" maxlength="40" placeholder="Same name as your friends"></div><div><label>Team name (full teams only)</label><input name="teamName" maxlength="40" placeholder="If you're a full 5-stack"></div></div>
+  <p class="mut" style="margin:4px 0 0;font-size:13px">Playing with friends? Everyone enters the <b>same party name</b> (duo, trio, 4-stack or full team) so you're kept together. Leave blank to play solo.</p>
   <label>Notes (optional)</label><input name="note" maxlength="200" placeholder="Availability, duo partner…">
   <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
   <p id="smsg" class="${msg.startsWith('✓')?'ok':'err'}">${esc(msg)}</p><button class="red">Sign up</button></form></div>`}

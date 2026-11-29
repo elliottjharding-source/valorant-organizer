@@ -24,8 +24,9 @@ const setSync = txt => { const el = $('#sync'); if (el) el.textContent = txt; };
 const base = () => S.site.url.trim().replace(/\/+$/, '');
 const members = (t, tm) => t.players.filter(p => p.teamId === tm.id);
 const pubState = () => ({ tournaments: S.list.map(t => ({ id: t.id, name: t.name, bo: t.bo, finalsBo: t.finalsBo, signupsOpen: !!t.signupsOpen, maxTeams: t.maxTeams ?? 16, maxPlayers: t.maxPlayers ?? 50, description: t.description || '', startDate: t.startDate || '', publicCodes: !!t.publicCodes, pool: t.pool,
-  players: t.players.map(p => ({ id: p.id, riotId: p.riotId, rank: p.rank, role: p.role, agent: p.agent || '', teamId: p.teamId })),
-  teams: t.teams.map(x => ({ id: x.id, name: x.name, players: members(t, x).map(p => p.riotId).join('\n') })),
+  players: t.players.map(p => ({ id: p.id, riotId: p.riotId, rank: p.rank, role: p.role, agent: p.agent || '', party: p.party || '', teamId: p.teamId })),
+  scene: t.scene || 'auto', scenePlayer: t.scenePlayer || '', casters: t.casters || '', ticker: t.ticker || '', featured: t.featured || '',
+  teams: t.teams.map(x => ({ id: x.id, name: x.name, logo: x.logo || '', color: x.color || '', players: members(t, x).map(p => p.riotId).join('\n') })),
   matches: t.matches.map(m => ({ id: m.id, r: m.r, i: m.i, a: m.a, b: m.b, sa: m.sa, sb: m.sb, winner: m.winner, bye: m.bye, live: !!m.live, time: m.time, code: m.code, cur: m.cur || null, stats: m.stats || {}, veto: m.veto && { steps: m.veto.steps } })) })) });
 const api = (path, opt = {}) => fetch(base() + path, { ...opt, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.site.key.trim() } }).then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); });
 async function pushNow() { if (!S.site.url || (!S.site.key && !S.site.local)) return toast('Set website URL + key in Settings'); setSync('⟳ syncing'); try { await api('/api/state', { method: 'PUT', body: JSON.stringify(pubState()) }); setSync('● site synced ' + new Date().toLocaleTimeString()); } catch (e) { setSync('✕ sync failed: ' + e.message); } }
@@ -83,6 +84,66 @@ function summary(t, m) {
   return s.trim();
 }
 
+// ---------- team maker ----------
+const pkey = p => (p.party || '').trim().toLowerCase();
+const rv = p => Math.max(0, VT.RANKS.indexOf(p.rank));
+const PNAME = { 1: 'Solo', 2: 'Duo', 3: 'Trio', 4: '4-stack', 5: 'Full team' };
+function partySizes(t) { const c = {}; t.players.forEach(p => { if (pkey(p)) c[pkey(p)] = (c[pkey(p)] || 0) + 1; }); return c; }
+function partyTag(t, p, sizes) { const n = pkey(p) ? sizes[pkey(p)] : 1; return `<span class="pill ${n >= 5 ? 'pill-on' : ''}" title="${esc(p.party || '')}">${PNAME[Math.min(n, 5)] || n + '-stack'}${pkey(p) ? ' · ' + esc(p.party) : ''}</span>`; }
+// Fill teams of `size`, keeping parties together; solos are snake-balanced by rank.
+function makeTeams(t, size, prefix) {
+  const warnings = [], free = t.players.filter(p => !p.teamId);
+  const groups = {}, solos = [];
+  free.forEach(p => { const k = pkey(p); if (k) (groups[k] = groups[k] || []).push(p); else solos.push(p); });
+  const multi = [];
+  Object.values(groups).forEach(g => {
+    if (g.length === 1) solos.push(g[0]);
+    else if (g.length > size) { warnings.push(`Party "${g[0].party}" has ${g.length} players (max ${size}) — treated as solos.`); solos.push(...g); }
+    else multi.push(g);
+  });
+  const bins = [];
+  t.teams.forEach(tm => { const ms = t.players.filter(p => p.teamId === tm.id); if (ms.length && ms.length < size) bins.push({ team: tm, members: ms, add: [], cap: size - ms.length, parties: new Set() }); });
+  const sum = b => [...b.members, ...b.add].reduce((a, p) => a + rv(p), 0);
+  multi.sort((a, b) => b.length - a.length || b.reduce((x, p) => x + rv(p), 0) - a.reduce((x, p) => x + rv(p), 0));
+  multi.forEach(g => {
+    let best = null; bins.forEach(b => { if (b.cap >= g.length && (!best || b.cap < best.cap || (b.cap === best.cap && sum(b) > sum(best)))) best = b; });
+    if (!best) { best = { team: null, members: [], add: [], cap: size, parties: new Set() }; bins.push(best); }
+    best.add.push(...g); best.cap -= g.length; best.parties.add(g[0].party); best.tname = best.tname || g.map(p => p.teamName).find(Boolean);
+  });
+  const need = bins.reduce((a, b) => a + b.cap, 0), extra = solos.length - need, newBins = extra > 0 ? Math.floor(extra / size) : 0;
+  for (let i = 0; i < newBins; i++) bins.push({ team: null, members: [], add: [], cap: size, parties: new Set() });
+  const order = [...solos].sort((a, b) => rv(b) - rv(a) || Math.random() - .5), left = [];
+  order.forEach(p => { let best = null; bins.forEach(b => { if (b.cap > 0 && (!best || sum(b) < sum(best))) best = b; }); if (best) { best.add.push(p); best.cap--; } else left.push(p); });
+  let n = t.teams.length;
+  bins.forEach(b => { if (!b.team) { const only = b.parties.size === 1 && b.add.every(p => pkey(p) === pkey(b.add[0])); b.name = b.tname || (only ? b.add[0].party : `${prefix} ${++n}`); } });
+  const short = bins.filter(b => b.cap > 0); if (short.length) warnings.push(`${short.length} team(s) are short of ${size} players — add more solos or merge manually.`);
+  return { bins, left, warnings };
+}
+function teamMakerDialog() {
+  const t = cur(); if (t.generated) return toast('Reset the bracket first');
+  if (!t.players.some(p => !p.teamId)) return toast('No unassigned players');
+  const d = document.createElement('dialog'); document.body.appendChild(d);
+  let size = 5, prefix = 'Team', res = null;
+  const avg = ps => ps.length ? ps.reduce((a, p) => a + rv(p), 0) / ps.length : 0;
+  const draw = () => {
+    res = res || makeTeams(t, size, prefix); const sz = partySizes(t);
+    d.innerHTML = `<div class="dh"><b>Team maker</b><button class="btn sm" data-x="cancel">✕</button></div><div class="db">
+      <div class="row"><label>Team size <input id="tms" type="number" min="1" max="10" value="${size}" style="width:70px"></label><label>Name prefix <input id="tmp" value="${esc(prefix)}" style="width:110px"></label><button class="btn" data-x="shuffle">⟳ Shuffle</button></div>
+      <p class="mut">Parties stay together (full teams first, then 4+1, 3+2, 2+2+1…). Solos fill the gaps and are balanced by rank.</p>
+      ${res.warnings.map(w => `<p style="color:var(--amb)">⚠ ${esc(w)}</p>`).join('')}
+      <div class="mapgrid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">${res.bins.map(b => { const all = [...b.members, ...b.add]; return `<div class="card" style="margin:0"><h2>${esc(b.team ? b.team.name : b.name)} <span class="mut" style="font-weight:400;text-transform:none">${b.team ? '(existing)' : ''} · ${all.length}/${size} · avg ${VT.RANKS[Math.round(avg(all))]}</span></h2>
+        ${all.map(p => `<div class="row" style="margin:3px 0"><b class="grow">${esc(p.riotId)}</b>${VT.rolePill(p.role)} ${VT.rankPill(p.rank)} ${pkey(p) ? `<span class="pill">${PNAME[Math.min(sz[pkey(p)], 5)] || ''}</span>` : ''}</div>`).join('')}</div>`; }).join('')}</div>
+      ${res.left.length ? `<div class="card"><h2>Left over (${res.left.length})</h2><div class="chips">${res.left.map(p => `<span class="chip">${esc(p.riotId)}<em>${esc(p.rank)}</em></span>`).join('')}</div><p class="mut">Not enough players for another full team — they stay unassigned (subs/waitlist).</p></div>` : ''}
+      <div class="row" style="margin-top:12px"><button class="btn red" data-x="apply" ${res.bins.length ? '' : 'disabled'}>Apply teams</button><button class="btn" data-x="cancel">Cancel</button></div></div>`;
+  };
+  d.addEventListener('change', e => { if (e.target.id === 'tms') { size = Math.max(1, Math.min(10, +e.target.value || 5)); res = null; draw(); } if (e.target.id === 'tmp') { prefix = e.target.value.trim() || 'Team'; res = null; draw(); } });
+  d.addEventListener('click', e => { const x = e.target.closest('[data-x]'); if (!x) return;
+    if (x.dataset.x === 'shuffle') { res = null; draw(); }
+    if (x.dataset.x === 'cancel') { d.close(); d.remove(); }
+    if (x.dataset.x === 'apply') { res.bins.forEach(b => { let tm = b.team; if (!tm) { tm = { id: uid(), name: b.name, players: '' }; t.teams.push(tm); } b.add.forEach(p => { p.teamId = tm.id; }); }); d.close(); d.remove(); render(); toast(res.bins.length + ' teams updated'); } });
+  draw(); d.showModal();
+}
+
 // ---------- views ----------
 const views = {
   overview(t) {
@@ -103,15 +164,17 @@ const views = {
     const pend = pending.filter(x => x.tid === t.id), locked = t.generated;
     const teamOpts = v => '<option value="">— no team —</option>' + t.teams.map(x => `<option value="${x.id}" ${v === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
     const opts = (arr, v) => arr.map(r => `<option ${r === v ? 'selected' : ''}>${r}</option>`).join('');
+    const sz = partySizes(t), cnt = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }; const seen = new Set(); t.players.filter(p => !p.teamId).forEach(p => { const k = pkey(p); if (!k) cnt[1]++; else if (!seen.has(k)) { seen.add(k); cnt[Math.min(sz[k], 5)]++; } });
     const rows = [...t.players].sort((a, b) => (a.teamId ? 1 : 0) - (b.teamId ? 1 : 0) || VT.RANKS.indexOf(b.rank) - VT.RANKS.indexOf(a.rank)).map(p => `<tr><td><input type="checkbox" data-change="psel" data-id="${p.id}" ${sel.has(p.id) ? 'checked' : ''}></td>
-      <td><b>${esc(p.riotId)}</b></td><td>${VT.rankPill(p.rank)}</td><td>${VT.rolePill(p.role)}</td><td class="mut">${esc(p.discord)}</td><td><select data-change="assign" data-id="${p.id}">${teamOpts(p.teamId)}</select></td><td><button class="btn sm" data-act="delPlayer" data-id="${p.id}">✕</button></td></tr>`).join('');
+      <td><b>${esc(p.riotId)}</b></td><td>${VT.rankPill(p.rank)}</td><td>${VT.rolePill(p.role)}</td><td><input value="${esc(p.party || '')}" data-change="pparty" data-id="${p.id}" placeholder="—" style="width:110px"> ${pkey(p) ? `<span class="pill">${PNAME[Math.min(sz[pkey(p)], 5)] || ''}</span>` : ''}</td><td class="mut">${esc(p.discord)}</td><td><select data-change="assign" data-id="${p.id}">${teamOpts(p.teamId)}</select></td><td><button class="btn sm" data-act="delPlayer" data-id="${p.id}">✕</button></td></tr>`).join('');
     return `<div class="page-h"><h1>Players</h1><span class="mut">${t.players.length} total · ${t.players.filter(p => !p.teamId).length} without a team</span></div>
       <div class="card"><div class="row"><h2 class="grow" style="margin:0">Signups inbox (${pend.length})</h2><button class="btn sm" data-act="fetchSignups">Refresh</button><button class="btn sm red" data-act="acceptAll" ${pend.length ? '' : 'disabled'}>Accept all</button></div>
-        ${pend.length ? pend.map(x => `<div class="team"><div class="avatar">${esc(x.riotId[0])}</div><div class="grow"><b>${esc(x.riotId)}</b> ${VT.rankPill(x.rank)} ${VT.rolePill(x.role)}<small>${esc(x.discord)}${x.agent ? ' · main ' + esc(x.agent) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></div>
+        ${pend.length ? pend.map(x => `<div class="team"><div class="avatar">${esc(x.riotId[0])}</div><div class="grow"><b>${esc(x.riotId)}</b> ${VT.rankPill(x.rank)} ${VT.rolePill(x.role)}${x.party ? ` <span class="pill">party · ${esc(x.party)}</span>` : ''}<small>${esc(x.discord)}${x.agent ? ' · main ' + esc(x.agent) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></div>
           <button class="btn sm red" data-act="acceptSignup" data-id="${x.id}">Accept</button><button class="btn sm" data-act="rejectSignup" data-id="${x.id}">Reject</button></div>`).join('') : `<p class="mut" style="margin:10px 0 0">No pending signups. ${t.signupsOpen ? 'Players sign up on the public site.' : 'Signups are closed — open them in Settings.'}</p>`}</div>
-      <div class="card"><h2>Add player manually</h2><div class="row"><input id="pr" placeholder="Riot ID (Name#TAG)"><input id="pd" placeholder="Discord"><select id="pk">${opts(VT.RANKS, 'Unranked')}</select><select id="pl">${opts(VT.ROLES, 'Flex')}</select><button class="btn red" data-act="addPlayer">Add</button></div></div>
-      <div class="card"><div class="toolbar"><button class="btn red" data-act="autoBalance" ${locked ? 'disabled' : ''}>Auto-balance teams</button><button class="btn" data-act="makeTeam" ${locked ? 'disabled' : ''}>Make team from selected (${sel.size})</button><button class="btn" data-act="selUn">Select unassigned</button><button class="btn" data-act="unassignAll" ${locked ? 'disabled' : ''}>Unassign all</button></div>
-        ${t.players.length ? `<table><tr><th></th><th>Riot ID</th><th>Rank</th><th>Role</th><th>Discord</th><th>Team</th><th></th></tr>${rows}</table>` : '<p class="mut">No players yet.</p>'}</div>`;
+      <div class="card"><h2>Add player manually</h2><div class="row"><input id="pr" placeholder="Riot ID (Name#TAG)"><input id="pd" placeholder="Discord"><select id="pk">${opts(VT.RANKS, 'Unranked')}</select><select id="pl">${opts(VT.ROLES, 'Flex')}</select><input id="pp" placeholder="Party (optional)" style="width:130px"><button class="btn red" data-act="addPlayer">Add</button></div></div>
+      <div class="card"><h2>Waiting to be placed</h2><div class="stats" style="margin:0">${[[1, 'Solos'], [2, 'Duos'], [3, 'Trios'], [4, '4-stacks'], [5, 'Full teams']].map(([k, n]) => `<div class="stat"><b>${cnt[k]}</b><span>${n}</span></div>`).join('')}</div></div>
+      <div class="card"><div class="toolbar"><button class="btn red" data-act="teamMaker" ${locked ? 'disabled' : ''}>⚙ Team maker</button><button class="btn" data-act="makeTeam" ${locked ? 'disabled' : ''}>Make team from selected (${sel.size})</button><button class="btn" data-act="selUn">Select unassigned</button><button class="btn" data-act="unassignAll" ${locked ? 'disabled' : ''}>Unassign all</button></div>
+        ${t.players.length ? `<table><tr><th></th><th>Riot ID</th><th>Rank</th><th>Role</th><th>Party</th><th>Discord</th><th>Team</th><th></th></tr>${rows}</table>` : '<p class="mut">No players yet.</p>'}</div>`;
   },
   teams(t) {
     const locked = t.generated;
@@ -124,7 +187,8 @@ const views = {
       <p class="mut">Tip: collect players with signups, then use <b>Players → Auto-balance teams</b>.</p>
       ${locked ? '<p class="mut">Bracket is generated — teams locked. Reset the bracket to edit.</p>' : ''}</div>
       <div class="card"><h2>Teams (${t.teams.length})</h2>${t.teams.length ? t.teams.map((x, i) => { const ms = members(t, x); return `<div class="team"><div class="seed">${i + 1}</div><div class="grow"><input class="tname" value="${esc(x.name)}" data-change="tname" data-i="${i}">
-        <div class="chips">${ms.length ? ms.map(p => `<span class="chip">${esc(p.riotId)}<em>${esc(p.role)}</em></span>`).join('') : '<span class="mut">No players</span>'}</div></div>
+        <div class="chips">${ms.length ? ms.map(p => `<span class="chip">${esc(p.riotId)}<em>${esc(p.role)}</em></span>`).join('') : '<span class="mut">No players</span>'}</div>
+        <div class="row" style="margin-top:6px"><input placeholder="Logo image URL (optional)" value="${esc(x.logo || '')}" data-change="tlogo" data-i="${i}" style="flex:1;min-width:160px"><input type="color" title="Team colour" value="${/^#[0-9a-f]{6}$/i.test(x.color || '') ? x.color : (i % 2 ? '#ff4655' : '#4aa8ff')}" data-change="tcolor" data-i="${i}" style="padding:0;width:42px;height:34px"></div></div>
         ${locked ? '' : `<button class="btn sm" data-act="up" data-i="${i}">↑</button><button class="btn sm" data-act="down" data-i="${i}">↓</button><button class="btn sm" data-act="delTeam" data-i="${i}">✕</button>`}</div>`; }).join('') : '<p class="mut">No teams yet.</p>'}</div></div>`;
   },
   stats(t) {
@@ -158,7 +222,7 @@ const views = {
   broadcast(t) {
     const o = S.obs, st = OBS.state, sc = st.scenes, o2 = (v) => sc.map(n => `<option ${n === v ? 'selected' : ''}>${esc(n)}</option>`).join(''), base = location.origin + '/overlay.html?t=' + t.id;
     const scene = (k, v) => sc.length ? `<select data-change="ofield" data-k="${k}"><option value="">— don't switch —</option>${o2(v)}</select>` : `<input data-change="ofield" data-k="${k}" value="${esc(v)}" placeholder="Scene name">`;
-    const urls = [['Scorebug (round score, map, series)', base + '&mode=scorebug'], ['Map veto (picks, bans, sides)', base + '&mode=veto'], ['Player stats (both teams)', base + '&mode=stats']];
+    const urls = [['ALL-IN-ONE (recommended)', base + '&mode=program'], ['Scorebug only', base + '&mode=live'], ['Map veto only', base + '&mode=veto'], ['Player stats only', base + '&mode=stats']];
     return `<div class="page-h"><h1>Broadcast</h1><span class="tag ${st.connected ? 'done' : 'tbd'}">${st.connected ? 'OBS connected' : 'OBS not connected'}</span></div>
       <div class="card"><h2>1 · Connect to OBS</h2><div class="row"><label>Host <input data-change="ofield" data-k="host" value="${esc(o.host)}" style="width:130px"></label><label>Port <input data-change="ofield" data-k="port" value="${esc(o.port)}" style="width:80px"></label>
         <label>Password <input type="password" data-change="ofield" data-k="password" value="${esc(o.password)}" style="width:150px"></label><button class="btn red" data-act="obsConnect">${st.connected ? 'Reconnect' : 'Connect'}</button>
@@ -168,9 +232,15 @@ const views = {
         <div class="row"><label class="chk"><input type="checkbox" data-change="ofield" data-k="auto" ${o.auto ? 'checked' : ''}>Automatic control</label><label class="chk"><input type="checkbox" data-change="ofield" data-k="record" ${o.record ? 'checked' : ''}>Record each match</label></div><div class="sp"></div>
         <div class="row"><label>Game scene (match live) ${scene('gameScene', o.gameScene)}</label><label>Break scene (match over) ${scene('breakScene', o.breakScene)}</label></div>
         ${st.connected ? `<h3>Manual</h3><div class="row">${sc.map(n => `<button class="btn sm ${n === st.current ? 'red' : ''}" data-act="obsScene" data-n="${esc(n)}">${esc(n)}</button>`).join('')}<button class="btn sm ${st.recording ? 'red' : ''}" data-act="obsRec">${st.recording ? '■ Stop recording' : '● Start recording'}</button></div>` : ''}</div>
-      <div class="card"><h2>3 · Overlays (VCT style)</h2><p class="mut">Browser sources, transparent, update automatically. Add them in OBS at 1920×1080 or let me add them.</p>
+      <div class="card"><h2>On-air controller</h2><p class="mut">One browser source shows every graphic. Click to change what's on air — or pick <b>Auto</b> and it follows the match (starting soon → matchup → veto → live → summary).</p>
+        <div class="row">${[['auto', 'Auto'], ['starting', 'Starting soon'], ['matchup', 'Matchup'], ['lineup', 'Lineups'], ['veto', 'Map veto'], ['live', 'Scorebug'], ['stats', 'Player stats'], ['player', 'Player card'], ['summary', 'Summary'], ['bracket', 'Bracket'], ['schedule', 'Up next'], ['brb', 'BRB'], ['thanks', 'Thanks']].map(([k, n]) => `<button class="btn ${((t.scene || 'auto') === k) ? 'red' : ''}" data-act="onair" data-s="${k}">${n}</button>`).join('')}</div><div class="sp"></div>
+        <div class="row"><label>Featured match <select data-change="tfield" data-k="featured"><option value="">Auto (live / next)</option>${t.matches.filter(m => m.a && m.b && !m.bye).map(m => `<option value="${m.id}" ${t.featured === m.id ? 'selected' : ''}>${esc(label(t, m, 'a'))} vs ${esc(label(t, m, 'b'))}</option>`).join('')}</select></label>
+        <label>Player card <select data-change="tfield" data-k="scenePlayer"><option value="">—</option>${t.players.map(p => `<option value="${p.id}" ${t.scenePlayer === p.id ? 'selected' : ''}>${esc(p.riotId)}</option>`).join('')}</select></label></div><div class="sp"></div>
+        <div class="row"><label class="grow">Casters <input data-change="tfield" data-k="casters" value="${esc(t.casters || '')}" placeholder="Tom & Sara" style="width:100%"></label><label class="grow" style="flex:2">Ticker text <input data-change="tfield" data-k="ticker" value="${esc(t.ticker || '')}" placeholder="Scrolling message along the bottom" style="width:100%"></label></div>
+        <h3>Preview (1920×1080)</h3><div class="pv"><iframe src="${esc(base)}&mode=program" tabindex="-1"></iframe></div></div>
+      <div class="card"><h2>3 · Overlay sources</h2><p class="mut">Browser sources, transparent, update automatically. Add them in OBS at 1920×1080 or let me add them.</p>
         ${urls.map(([n, u]) => `<div class="row" style="margin:6px 0"><b style="min-width:260px">${n}</b><span class="code grow" style="font-size:12px;word-break:break-all">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button><a class="btn sm" target="_blank" href="${esc(u)}&demo=1">Preview</a></div>`).join('')}
-        <div class="sp"></div><div class="row"><button class="btn red" data-act="obsSetup" ${st.connected ? '' : 'disabled'}>Add overlays to OBS scene</button><button class="btn" data-act="obsGame" ${st.connected ? '' : 'disabled'}>Add Valorant game capture (Windows)</button></div>
+        <div class="sp"></div><div class="row"><button class="btn red" data-act="obsSetup" ${st.connected ? '' : 'disabled'}>Add overlay to OBS scene</button><button class="btn" data-act="obsGame" ${st.connected ? '' : 'disabled'}>Add Valorant game capture (Windows)</button></div>
         <p class="mut">Adds to the selected <b>Game scene</b> (or the current scene). The game capture hooks the VALORANT window automatically once the game is running. Valorant has no public spectator API, so the in-game camera/observer is still controlled in the game's own observer client.</p></div>`;
   },
   settings(t) {
@@ -280,11 +350,12 @@ const actions = {
   up: d => { const a = cur().teams, i = +d.i; if (i > 0) { [a[i], a[i - 1]] = [a[i - 1], a[i]]; render(); } },
   down: d => { const a = cur().teams, i = +d.i; if (i < a.length - 1) { [a[i], a[i + 1]] = [a[i + 1], a[i]]; render(); } },
   delTeam: d => { const t = cur(), x = t.teams[+d.i]; if (x && confirm('Remove team "' + x.name + '"? Its players become unassigned.')) { t.players.forEach(p => { if (p.teamId === x.id) p.teamId = null; }); t.teams.splice(+d.i, 1); render(); } },
-  addPlayer: () => { const r = $('#pr').value.trim(); if (!/^.{1,32}#[A-Za-z0-9]{2,8}$/.test(r)) return toast('Riot ID must look like Name#TAG'); const t = cur(); if (t.players.some(p => p.riotId.toLowerCase() === r.toLowerCase())) return toast('Already added'); t.players.push({ id: uid(), riotId: r, discord: $('#pd').value.trim(), rank: $('#pk').value, role: $('#pl').value, agent: '', teamId: null }); render(); },
+  addPlayer: () => { const r = $('#pr').value.trim(); if (!/^.{1,32}#[A-Za-z0-9]{2,8}$/.test(r)) return toast('Riot ID must look like Name#TAG'); const t = cur(); if (t.players.some(p => p.riotId.toLowerCase() === r.toLowerCase())) return toast('Already added'); t.players.push({ id: uid(), riotId: r, discord: $('#pd').value.trim(), rank: $('#pk').value, role: $('#pl').value, agent: '', party: $('#pp').value.trim(), teamId: null }); render(); },
   delPlayer: d => { const t = cur(), p = t.players.find(x => x.id === d.id); if (p && confirm('Remove ' + p.riotId + '?')) { t.players = t.players.filter(x => x.id !== d.id); sel.delete(d.id); render(); } },
   selUn: () => { cur().players.filter(p => !p.teamId).forEach(p => sel.add(p.id)); render(); },
   unassignAll: () => { if (confirm('Remove every player from their team?')) { cur().players.forEach(p => { p.teamId = null; }); render(); } },
   makeTeam: () => { const t = cur(); if (t.generated) return toast('Reset the bracket first'); if (!sel.size) return toast('Select players first'); formDialog('New team', '<input name="n" placeholder="Team name" style="width:100%" autofocus>', d => { const n = d.querySelector('form').n.value.trim() || 'Team ' + (t.teams.length + 1), tm = { id: uid(), name: n, players: '' }; t.teams.push(tm); t.players.forEach(p => { if (sel.has(p.id)) p.teamId = tm.id; }); sel.clear(); render(); }); },
+  teamMaker: () => teamMakerDialog(),
   autoBalance: () => { const t = cur(); if (t.generated) return toast('Reset the bracket first'); const un = t.players.filter(p => !p.teamId); if (un.length < 2) return toast('Need at least 2 unassigned players');
     formDialog('Auto-balance teams', `<div class="row"><label>Team size <input name="sz" type="number" min="1" value="5" style="width:70px"></label><label>Name prefix <input name="px" value="Team"></label></div><p class="mut">${un.length} unassigned players are split into balanced new teams by rank (snake draft).</p>`, d => {
       const f = d.querySelector('form'), size = Math.max(1, +f.sz.value || 5), n = Math.max(1, Math.ceil(un.length / size)), px = f.px.value.trim() || 'Team';
@@ -319,8 +390,9 @@ const actions = {
   endLive: d => { M(d.id).live = false; render(); obsAuto('end'); },
   obsConnect: async () => { try { await OBS.connect(S.obs); toast('OBS connected'); } catch (e) { toast(e.message); } render(); },
   obsScene: d => OBS.setScene(d.n).catch(e => toast(e.message)),
+  onair: d => { cur().scene = d.s; render(); },
   obsRec: () => (OBS.state.recording ? OBS.stopRecord() : OBS.startRecord()).catch(e => toast(e.message)),
-  obsSetup: async () => { const t = cur(), sc = S.obs.gameScene || OBS.state.current, b = location.origin + '/overlay.html?t=' + t.id; try { for (const [n, m] of [['VCT Scorebug', 'scorebug'], ['VCT Map Veto', 'veto'], ['VCT Player Stats', 'stats']]) await OBS.addInput(sc, n, 'browser_source', { url: b + '&mode=' + m, width: 1920, height: 1080, css: '' }); toast('Overlays added to ' + sc); } catch (e) { toast(e.message); } },
+  obsSetup: async () => { const t = cur(), sc = S.obs.gameScene || OBS.state.current, b = location.origin + '/overlay.html?t=' + t.id; try { for (const [n, m] of [['VCT Overlay', 'program']]) await OBS.addInput(sc, n, 'browser_source', { url: b + '&mode=' + m, width: 1920, height: 1080, css: '' }); toast('Overlays added to ' + sc); } catch (e) { toast(e.message); } },
   obsGame: async () => { const sc = S.obs.gameScene || OBS.state.current; try { await OBS.addInput(sc, 'Valorant', 'game_capture', { capture_mode: 'window', window: 'VALORANT  :UnrealWindow:VALORANT-Win64-Shipping.exe', priority: 2 }); toast('Game capture added to ' + sc); } catch (e) { toast(e.message); } },
   pushNow: () => pushNow(),
   fetchSignups: () => loadPending(false),
@@ -329,7 +401,7 @@ const actions = {
   rejectSignup: async d => { pending = pending.filter(q => q.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
   delT: () => { if (confirm('Delete this tournament?')) { S.list = S.list.filter(t => t.id !== S.cur); S.cur = S.list[0]?.id || null; render(); } }
 };
-function addFromSignup(t, x) { if (!t.players.some(p => p.riotId.toLowerCase() === x.riotId.toLowerCase())) t.players.push({ id: uid(), riotId: x.riotId, discord: x.discord, rank: x.rank, role: x.role, agent: x.agent || '', teamId: null }); }
+function addFromSignup(t, x) { if (!t.players.some(p => p.riotId.toLowerCase() === x.riotId.toLowerCase())) t.players.push({ id: uid(), riotId: x.riotId, discord: x.discord, rank: x.rank, role: x.role, agent: x.agent || '', party: x.party || '', teamName: x.teamName || '', teamId: null }); }
 async function loadPending(silent) { try { pending = await api('/api/signups'); if (!silent) toast(pending.length + ' pending'); const a = document.activeElement; if (silent && a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return; if (['players', 'overview'].includes(S.tab) && !modal && !pmodal) render(); } catch (e) { if (!silent) toast('Failed: ' + e.message); } }
 setInterval(() => { if (!document.hidden) loadPending(true); }, 20000);
 async function obsAuto(ev) {
@@ -343,8 +415,11 @@ OBS.onChange(() => { if (S.tab === 'broadcast' && !/INPUT|SELECT/.test((document
 if (S.obs.autoconnect) OBS.connect(S.obs).then(render).catch(() => {});
 const changes = {
   ofield: el => { S.obs[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; save(); },
+  pparty: el => { cur().players.find(x => x.id === el.dataset.id).party = el.value.trim(); render(); },
   psel: el => { el.checked ? sel.add(el.dataset.id) : sel.delete(el.dataset.id); render(); },
   assign: el => { const p = cur().players.find(x => x.id === el.dataset.id); p.teamId = el.value || null; render(); },
+  tlogo: el => { cur().teams[+el.dataset.i].logo = el.value.trim(); render(); },
+  tcolor: el => { cur().teams[+el.dataset.i].color = el.value; render(); },
   tname: el => { cur().teams[+el.dataset.i].name = el.value.trim() || cur().teams[+el.dataset.i].name; render(); },
   pfield: el => { const p = cur().players.find(x => x.id === el.dataset.id); p[el.dataset.k] = el.value; render(); },
   mstat: el => { const m = M(el.dataset.id); m.stats = m.stats || {}; (m.stats[el.dataset.pid] = m.stats[el.dataset.pid] || {})[el.dataset.f] = el.value; save(); },
