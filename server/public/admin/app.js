@@ -14,7 +14,14 @@ S.list.forEach(t => { t.players = t.players || []; t.maxPlayers = t.maxPlayers ?
   if (!t.players.length) t.teams.forEach(tm => String(tm.players || '').split('\n').map(x => x.trim()).filter(Boolean).forEach(r => t.players.push({ id: uid(), riotId: r, discord: '', rank: 'Unranked', role: 'Flex', agent: '', teamId: tm.id })));
   t.teams.forEach(tm => { tm.players = ''; }); });
 S.obs = S.obs || { host: 'localhost', port: 4455, password: '', auto: true, record: true, gameScene: '', breakScene: '', autoconnect: false };
-let vetoStore = {};
+let vetoStore = {}, cvMsg = {};
+async function cvNotify(mid) {
+  save(); await new Promise(r => setTimeout(r, 800));
+  try { const r = await api('/api/admin/discord/veto-notify', { method: 'POST', body: JSON.stringify({ mid }) });
+    cvMsg[mid] = r.dms.map(d => `${d.ok ? '✓' : '✗'} ${d.team}: ${d.ok ? 'DM sent to ' + d.to : (d.to ? d.to + ' — ' : '') + d.why}`).join('\n') + '\n✓ Public link posted in the server channel'; }
+  catch (e) { cvMsg[mid] = '✗ ' + e.message; }
+  render();
+}
 async function syncVetos() {
   try {
     vetoStore = await api('/api/admin/vetos'); let changed = false;
@@ -224,6 +231,7 @@ const views = {
       ${locked ? '<p class="mut">Bracket is generated — teams locked. Reset the bracket to edit.</p>' : ''}</div>
       <div class="card"><h2>Teams (${t.teams.length})</h2>${t.teams.length ? t.teams.map((x, i) => { const ms = members(t, x); return `<div class="team"><div class="seed">${i + 1}</div><div class="grow"><input class="tname" value="${esc(x.name)}" data-change="tname" data-i="${i}">
         <div class="chips">${ms.length ? ms.map(p => `<span class="chip">${esc(p.riotId)}<em>${esc(p.role)}</em></span>`).join('') : '<span class="mut">No players</span>'}</div>
+        <div class="row" style="margin-top:6px"><label class="mut" style="font-size:12px">Captain <select data-change="tcaptain" data-i="${i}"><option value="">auto (first verified)</option>${ms.map(p => `<option value="${p.id}" ${x.captain === p.id ? 'selected' : ''}>${esc(p.riotId)}${p.discordId ? ' ✓' : ''}</option>`).join('')}</select></label></div>
         <div class="row" style="margin-top:6px"><input placeholder="Logo image URL (optional)" value="${esc(x.logo || '')}" data-change="tlogo" data-i="${i}" style="flex:1;min-width:160px"><input type="color" title="Team colour" value="${/^#[0-9a-f]{6}$/i.test(x.color || '') ? x.color : (i % 2 ? '#ff4655' : '#4aa8ff')}" data-change="tcolor" data-i="${i}" style="padding:0;width:42px;height:34px"></div></div>
         ${locked ? '' : `<button class="btn sm" data-act="up" data-i="${i}">↑</button><button class="btn sm" data-act="down" data-i="${i}">↓</button><button class="btn sm" data-act="delTeam" data-i="${i}">✕</button>`}</div>`; }).join('') : '<p class="mut">No teams yet.</p>'}</div></div>`;
   },
@@ -290,9 +298,11 @@ const views = {
         <p>• <b>/verify</b>, <b>/invite</b> and <b>/team</b> slash commands (team, roster, next match, party code — private to the player).</p>
         <p>• <b>Team roles + private text/voice channels</b> for every team, and players get their team role.</p>
         <p>• An invite link shown on the public site (“Join Discord”).</p>
+        <p>• <b>Map veto links:</b> captains get their private link by DM and the public link is posted in your server. The result is posted when the veto finishes. Set each team's <b>Captain</b> in the Teams tab (needs a Discord-verified player).</p>
+        <label class="chk" style="margin-top:10px"><input type="checkbox" data-change="dauto" ${S.dAuto ? 'checked' : ''}>Send veto links to Discord automatically when a team veto is opened</label>
         <label class="chk" style="margin-top:10px"><input type="checkbox" data-change="tfield" data-k="requireDiscord" ${t.requireDiscord ? 'checked' : ''} ${ok ? '' : 'disabled'}>Require Discord verification to sign up</label></div>
-      <div class="card"><h2>Server settings (Render → Environment)</h2>${row('DISCORD_CLIENT_ID', 1)}${row('DISCORD_CLIENT_SECRET', 1)}${row('DISCORD_BOT_TOKEN', 1)}${row('DISCORD_GUILD_ID', 1)}${row('DISCORD_PUBLIC_KEY', 0)}${row('DISCORD_VERIFIED_ROLE_ID', 0)}${row('DISCORD_INVITE_CHANNEL_ID', 0)}
-        <p class="mut">PUBLIC_KEY is needed for slash commands. VERIFIED_ROLE_ID = role given on verification. INVITE_CHANNEL_ID = channel the invite points to (defaults to the first text channel).</p></div></div>
+      <div class="card"><h2>Server settings (Render → Environment)</h2>${row('DISCORD_CLIENT_ID', 1)}${row('DISCORD_CLIENT_SECRET', 1)}${row('DISCORD_BOT_TOKEN', 1)}${row('DISCORD_GUILD_ID', 1)}${row('DISCORD_PUBLIC_KEY', 0)}${row('DISCORD_VERIFIED_ROLE_ID', 0)}${row('DISCORD_INVITE_CHANNEL_ID', 0)}${row('DISCORD_ANNOUNCE_CHANNEL_ID', 0)}
+        <p class="mut">PUBLIC_KEY is needed for slash commands. VERIFIED_ROLE_ID = role given on verification. INVITE_CHANNEL_ID = channel the invite points to. ANNOUNCE_CHANNEL_ID = channel for veto links/results (defaults to the invite channel, then the first text channel).</p></div></div>
       <div class="card"><h2>Setup steps</h2><ol style="line-height:1.9;margin:0;padding-left:20px">
         <li>Go to <b>discord.com/developers/applications</b> → New Application.</li>
         <li><b>Bot</b> tab → Reset Token → copy it into <span class="code">DISCORD_BOT_TOKEN</span>.</li>
@@ -369,7 +379,7 @@ function renderModal() {
   const cv = vetoStore[m.id], vu = k => `${location.origin}/veto.html?m=${m.id}${k ? '&k=' + k : ''}`;
   if (cv) {
     const done = v && v.steps.every(s => s.map && (s.act === 'ban' || s.side)), cvRow = (l, u) => `<div class="row" style="margin:4px 0"><b style="min-width:150px">${l}</b><span class="code grow" style="font-size:12px;word-break:break-all">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button></div>`;
-    veto = `<div class="card" style="margin:0"><div class="row"><b class="grow">Team veto page ${done ? '<span class="tag done">complete</span>' : '<span class="tag live">in progress</span>'}</b><button class="btn sm" data-act="cvReset" data-id="${m.id}">Reset</button></div>
+    veto = `<div class="card" style="margin:0"><div class="row"><b class="grow">Team veto page ${done ? '<span class="tag done">complete</span>' : '<span class="tag live">in progress</span>'}</b><button class="btn sm" data-act="cvDiscord" data-id="${m.id}">Send to Discord</button><button class="btn sm" data-act="cvReset" data-id="${m.id}">Reset</button></div>${cvMsg[m.id] ? `<pre style="white-space:pre-wrap;margin:8px 0 0;font-size:13px" class="mut">${esc(cvMsg[m.id])}</pre>` : ''}
       <p class="mut">Send each captain their private link. They ban, pick and choose sides themselves, in turn. Everyone else can watch the public link.</p>
       ${cvRow(esc(A) + ' captain', vu(cv.tokA))}${cvRow(esc(B) + ' captain', vu(cv.tokB))}${cvRow('Public / spectators', vu(''))}
       ${v ? `<div class="steps" style="margin-top:10px">${v.steps.map(s => `<div class="step ${s.act}"><span class="k">${s.act}</span><span class="grow">${s.map ? '<b>' + esc(s.map) + '</b>' : '<span class="mut">—</span>'} ${s.team ? '<span class="mut">· ' + esc(nm(s.team)) + '</span>' : ''}</span>${s.side ? `<span class="tag done">${esc(nm(s.sideTeam))}: ${s.side}</span>` : ''}</div>`).join('')}</div>` : ''}</div>`;
@@ -476,7 +486,8 @@ const actions = {
   acceptSignup: async d => { const x = pending.find(q => q.id === d.id), t = cur(); if (!x) return; addFromSignup(t, x); pending = pending.filter(q => q.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
   acceptAll: async () => { const t = cur(), list = pending.filter(q => q.tid === t.id); list.forEach(x => addFromSignup(t, x)); pending = pending.filter(q => q.tid !== t.id); render(); toast(list.length + ' players added'); for (const x of list) { try { await api('/api/signups/' + x.id, { method: 'DELETE' }); } catch {} } },
   rejectSignup: async d => { pending = pending.filter(q => q.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
-  cvOpen: async d => { const t = cur(), m = M(d.id); save(); await new Promise(r => setTimeout(r, 700)); try { const e = await api('/api/admin/veto/open', { method: 'POST', body: JSON.stringify({ mid: m.id, tid: t.id, pool: t.pool, steps: vetoPlan(t.pool.length, boOf(t, m)) }) }); vetoStore[m.id] = e; await syncVetos(); toast('Team veto opened — copy the captain links'); } catch (e) { toast('Failed: ' + e.message); } render(); },
+  cvOpen: async d => { const t = cur(), m = M(d.id); save(); await new Promise(r => setTimeout(r, 700)); try { const e = await api('/api/admin/veto/open', { method: 'POST', body: JSON.stringify({ mid: m.id, tid: t.id, pool: t.pool, steps: vetoPlan(t.pool.length, boOf(t, m)) }) }); vetoStore[m.id] = e; await syncVetos(); toast('Team veto opened — copy the captain links'); if (S.dAuto) cvNotify(m.id); } catch (e) { toast('Failed: ' + e.message); } render(); },
+  cvDiscord: d => cvNotify(d.id),
   cvReset: async d => { if (!confirm('Reset the team veto? Picks and bans made so far are lost.')) return; try { await api('/api/admin/veto/reset', { method: 'POST', body: JSON.stringify({ mid: d.id }) }); delete vetoStore[d.id]; M(d.id).veto = null; } catch (e) { toast('Failed: ' + e.message); } render(); },
   dRefresh: () => { dcfg = null; render(); },
   dCommands: async () => { try { await api('/api/admin/discord/commands', { method: 'POST' }); dResult = 'Slash commands registered: /verify /invite /team'; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
@@ -502,6 +513,8 @@ const changes = {
   pparty: el => { cur().players.find(x => x.id === el.dataset.id).party = el.value.trim(); render(); },
   psel: el => { el.checked ? sel.add(el.dataset.id) : sel.delete(el.dataset.id); render(); },
   assign: el => { const p = cur().players.find(x => x.id === el.dataset.id); p.teamId = el.value || null; render(); },
+  tcaptain: el => { cur().teams[+el.dataset.i].captain = el.value || ''; render(); },
+  dauto: el => { S.dAuto = el.checked; save(); },
   tlogo: el => { cur().teams[+el.dataset.i].logo = el.value.trim(); render(); },
   tcolor: el => { cur().teams[+el.dataset.i].color = el.value; render(); },
   tname: el => { cur().teams[+el.dataset.i].name = el.value.trim() || cur().teams[+el.dataset.i].name; render(); },

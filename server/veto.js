@@ -22,7 +22,7 @@ function autoDecider(v) {
   v.steps[i].map = left[0]; v.steps[i].sideTeam = lastBan ? other(lastBan.team) : 'b';
 }
 
-function createVeto({ dataDir, getDb, persist, broadcast }) {
+function createVeto({ dataDir, getDb, persist, broadcast, onDone }) {
   const FILE = path.join(dataDir, 'vetos.json');
   let store = {};
   try { store = JSON.parse(fs.readFileSync(FILE, 'utf8')) || {}; } catch {}
@@ -63,6 +63,7 @@ function createVeto({ dataDir, getDb, persist, broadcast }) {
         e.steps[tn.i].map = map; autoDecider(e);
       }
       e.at = Date.now(); save(); publish(e.mid);
+      if (turn(e).done && onDone) { try { onDone(e); } catch {} }
       return h.json(200, { ok: true, steps: pub(e).steps, turn: turn(e) }), true;
     }
     // --- admin ---
@@ -90,6 +91,6 @@ function createVeto({ dataDir, getDb, persist, broadcast }) {
     }
     return false;
   }
-  return { handle, overlay };
+  return { handle, overlay, get: mid => store[mid] };
 }
 module.exports = { createVeto, turn };

@@ -77,8 +77,9 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
   setInterval(() => buckets.clear(), 3600e3).unref();
   const readBody = (req, max) => new Promise((res, rej) => { let b = '', n = 0; req.on('data', c => { n += c.length; if (n > max) { rej(new Error('too large')); req.destroy(); } else b += c; }); req.on('end', () => res(b)); req.on('error', rej); });
   const pub = path.join(__dirname, 'public');
-  const veto = createVeto({ dataDir, getDb: () => db, persist: () => persist(), broadcast: () => broadcast() });
-  const discord = createDiscord({ dataDir, adminFile: ADMIN_FILE, secret: crypto.createHash('sha256').update('discord:' + key).digest('hex') });
+  let veto = null;
+  const discord = createDiscord({ dataDir, adminFile: ADMIN_FILE, secret: crypto.createHash('sha256').update('discord:' + key).digest('hex'), vetoEntry: mid => veto && veto.get(mid) });
+  veto = createVeto({ dataDir, getDb: () => db, persist: () => persist(), broadcast: () => broadcast(), onDone: e => discord.announceDone(e) });
 
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x'), p = u.pathname;

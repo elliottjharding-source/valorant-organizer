@@ -39,3 +39,6 @@ Sidebar → **Load demo tournament** creates 8 teams, results, a live match, vet
 
 ## Team map veto (captains vote)
 Match modal → **Open team veto page**. Each captain gets a private link (`/veto.html?m=<match>&k=<token>`); a public link lets everyone watch live. The server enforces turn order (ban/pick/side), rejects out-of-turn or view-only requests, auto-fills the decider, and publishes the result to the bracket, overlays and public site. The organiser panel mirrors the finished veto into the match.
+
+### Discord + map veto
+Teams tab → set each team's **Captain** (a Discord-verified player). Match → *Open team veto page* → **Send to Discord**: captains get their private link by DM (with buttons), the public link is posted in your server channel (`DISCORD_ANNOUNCE_CHANNEL_ID`, else the invite channel, else the first text channel), and the final maps/sides are posted when the veto completes. Captains with closed DMs are reported so you can send their link by hand. Tick the Discord tab option to do this automatically on open.

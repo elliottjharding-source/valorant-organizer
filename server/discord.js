@@ -3,14 +3,14 @@
 // slash commands over HTTP interactions (/verify /invite /team), invite links, and team roles/channels.
 // Configure with env vars (see README): DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_BOT_TOKEN,
 // DISCORD_PUBLIC_KEY, DISCORD_GUILD_ID, optional DISCORD_VERIFIED_ROLE_ID, DISCORD_INVITE_CHANNEL_ID, PUBLIC_URL.
-const https = require('https'), crypto = require('crypto'), fs = require('fs'), path = require('path');
+const https = require('https'), http = require('http'), crypto = require('crypto'), fs = require('fs'), path = require('path');
 
 const E = process.env;
-const API = 'https://discord.com/api/v10';
+const API = process.env.DISCORD_API_BASE || 'https://discord.com/api/v10';
 const cfg = () => ({
   clientId: E.DISCORD_CLIENT_ID || '', clientSecret: E.DISCORD_CLIENT_SECRET || '', botToken: E.DISCORD_BOT_TOKEN || '',
   publicKey: E.DISCORD_PUBLIC_KEY || '', guildId: E.DISCORD_GUILD_ID || '', verifiedRole: E.DISCORD_VERIFIED_ROLE_ID || '',
-  inviteChannel: E.DISCORD_INVITE_CHANNEL_ID || '', publicUrl: (E.PUBLIC_URL || '').replace(/\/+$/, '')
+  inviteChannel: E.DISCORD_INVITE_CHANNEL_ID || '', announceChannel: E.DISCORD_ANNOUNCE_CHANNEL_ID || '', publicUrl: (E.PUBLIC_URL || '').replace(/\/+$/, '')
 });
 const enabled = () => { const c = cfg(); return !!(c.clientId && c.clientSecret && c.botToken && c.guildId); };
 const BOT_PERMS = String(1 + 16 + 1024 + 2048 + 1048576 + 268435456); // invite, manage channels, view, send, connect, manage roles
@@ -19,7 +19,8 @@ function request(method, url, { body, headers = {}, form } = {}) {
   return new Promise((resolve, reject) => {
     const data = form ? new URLSearchParams(form).toString() : body !== undefined ? JSON.stringify(body) : null;
     const u = new URL(url);
-    const req = https.request({ method, hostname: u.hostname, path: u.pathname + u.search, timeout: 10000,
+    const lib = u.protocol === 'http:' ? http : https;
+    const req = lib.request({ method, hostname: u.hostname, port: u.port || undefined, path: u.pathname + u.search, timeout: 10000,
       headers: { 'User-Agent': 'DiscordBot (tournament-site, 1.0)', ...(data ? { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json', 'Content-Length': Buffer.byteLength(data) } : {}), ...headers } }, res => {
       let b = ''; res.on('data', c => (b += c)); res.on('end', () => { let j = null; try { j = b ? JSON.parse(b) : null; } catch {} resolve({ status: res.statusCode, body: j }); });
     });
@@ -31,12 +32,12 @@ async function bot(method, p, body) {
   for (let i = 0; i < 2; i++) {
     const r = await request(method, API + p, { body, headers: { Authorization: 'Bot ' + cfg().botToken } });
     if (r.status === 429 && i === 0) { await new Promise(s => setTimeout(s, Math.min(5000, ((r.body && r.body.retry_after) || 1) * 1000))); continue; }
-    if (r.status >= 400) throw new Error(`Discord ${r.status}: ${(r.body && (r.body.message || JSON.stringify(r.body.errors || {}))) || 'error'}`);
+    if (r.status >= 400) throw new Error(`Discord ${r.status}${r.body && r.body.code ? ' (' + r.body.code + ')' : ''}: ${(r.body && (r.body.message || JSON.stringify(r.body.errors || {}))) || 'error'}`);
     return r.body;
   }
 }
 
-function createDiscord({ dataDir, adminFile, secret }) {
+function createDiscord({ dataDir, adminFile, secret, vetoEntry }) {
   const FILE = path.join(dataDir, 'discord.json');
   let store = { invite: '', teams: {} };
   try { store = Object.assign(store, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch {}
@@ -89,6 +90,64 @@ function createDiscord({ dataDir, adminFile, secret }) {
     if (!sig || !ts || !/^[0-9a-f]{64}$/i.test(pk)) return false;
     try { const key = crypto.createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(pk, 'hex')]), format: 'der', type: 'spki' });
       return crypto.verify(null, Buffer.from(ts + raw), key, Buffer.from(sig, 'hex')); } catch { return false; }
+  }
+  // ---- map-veto messages ----
+  const publicBase = () => cfg().publicUrl || E.PUBLIC_URL || '';
+  async function announceChannelId() {
+    const c = cfg(); if (c.announceChannel) return c.announceChannel; if (c.inviteChannel) return c.inviteChannel;
+    const chans = await bot('GET', `/guilds/${c.guildId}/channels`); const t = (chans || []).filter(x => x.type === 0).sort((a, b) => a.position - b.position)[0];
+    if (!t) throw new Error('No text channel to post in.'); return t.id;
+  }
+  const linkRow = buttons => ({ type: 1, components: buttons.map(([label, url]) => ({ type: 2, style: 5, label, url })) });
+  async function dm(userId, content, components) {
+    const ch = await bot('POST', '/users/@me/channels', { recipient_id: userId });
+    return bot('POST', `/channels/${ch.id}/messages`, { content, components, allowed_mentions: { parse: [] } });
+  }
+  function findMatch(mid) {
+    for (const t of organizer().list || []) { const m = (t.matches || []).find(x => x.id === mid); if (m) return { t, m }; }
+    return null;
+  }
+  const tname = (t, id) => ((t.teams || []).find(x => x.id === id) || {}).name || 'TBD';
+  function captainOf(t, teamId) {
+    const team = (t.teams || []).find(x => x.id === teamId); if (!team) return null;
+    const ps = (t.players || []).filter(p => p.teamId === teamId);
+    const chosen = ps.find(p => p.id === team.captain);
+    const p = (chosen && chosen.discordId ? chosen : null) || ps.find(x => x.discordId);
+    return p ? { p, chosen: !!(chosen && chosen.discordId), team } : { p: null, chosen: false, team, needsPick: !!chosen };
+  }
+  async function vetoNotify(mid, site) {
+    const f = findMatch(mid), e = vetoEntry && vetoEntry(mid); if (!f) throw new Error('Match not found — save your tournament first.'); if (!e) throw new Error('Open the team veto page first.');
+    const { t, m } = f, A = tname(t, m.a), B = tname(t, m.b), pubUrl = `${site}/veto.html?m=${mid}`, round = m.r != null ? '' : '';
+    const out = { dms: [], channel: '' };
+    for (const [k, tok, team] of [['a', e.tokA, m.a], ['b', e.tokB, m.b]]) {
+      const cap = captainOf(t, team), tm = tname(t, team), opp = tname(t, k === 'a' ? m.b : m.a);
+      if (!cap || !cap.p) { out.dms.push({ team: tm, ok: false, why: 'no Discord-verified player on this team' }); continue; }
+      try {
+        await dm(cap.p.discordId, `🗺 **Map veto — ${tm} vs ${opp}** (${t.name})
+You're the captain for **${tm}**. This link is **only for you** — don't share it:
+${pubUrl}&k=${tok}
+
+You'll ban/pick maps and choose your starting side when it's your turn. Anyone can watch with the public link: ${pubUrl}`, [linkRow([['Open captain veto', `${pubUrl}&k=${tok}`], ['Watch (public)', pubUrl]])]);
+        out.dms.push({ team: tm, ok: true, to: cap.p.riotId + (cap.chosen ? '' : ' (no captain set — used first verified player)') });
+      } catch (err) { out.dms.push({ team: tm, ok: false, to: cap.p.riotId, why: /50007/.test(err.message) ? 'their DMs are closed to server members' : err.message }); }
+    }
+    const ch = await announceChannelId();
+    await bot('POST', `/channels/${ch}/messages`, { content: `🗺 **Map veto is open: ${A} vs ${B}** — ${t.name}
+Captains have been sent their private links. Watch it live:`, components: [linkRow([['Watch the veto', pubUrl]])], allowed_mentions: { parse: [] } });
+    out.channel = ch; return out;
+  }
+  async function announceDone(e) {
+    if (!enabled()) return;
+    try {
+      const f = findMatch(e.mid); if (!f) return; const { t, m } = f, nm = k => tname(t, k === 'a' ? m.a : m.b);
+      const maps = e.steps.filter(s => s.map && s.act !== 'ban').map((s, i) => `**Map ${i + 1}: ${s.map}**${s.side ? ` — ${nm(s.sideTeam)} starts ${s.side === 'Attack' ? 'attack' : 'defence'}` : ''}${s.team ? ` (picked by ${nm(s.team)})` : ' (decider)'}`);
+      const bans = e.steps.filter(s => s.act === 'ban' && s.map).map(s => `${s.map} (${nm(s.team)})`);
+      const ch = await announceChannelId();
+      await bot('POST', `/channels/${ch}/messages`, { content: `✅ **Veto complete: ${tname(t, m.a)} vs ${tname(t, m.b)}**
+${maps.join('\n')}
+Bans: ${bans.join(', ')}${m.code ? `
+Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
+    } catch {}
   }
   async function teamsSetup(tid) {
     const c = cfg(), t = (organizer().list || []).find(x => x.id === tid); if (!t) throw new Error('Tournament not found — save it first.');
@@ -159,19 +218,20 @@ function createDiscord({ dataDir, adminFile, secret }) {
       if (!h.admin()) return true;
       const site = base(req);
       if (p === '/api/admin/discord/config') return h.json(200, { enabled: enabled(), invite: store.invite || '',
-        set: { DISCORD_CLIENT_ID: !!c.clientId, DISCORD_CLIENT_SECRET: !!c.clientSecret, DISCORD_BOT_TOKEN: !!c.botToken, DISCORD_PUBLIC_KEY: !!c.publicKey, DISCORD_GUILD_ID: !!c.guildId, DISCORD_VERIFIED_ROLE_ID: !!c.verifiedRole, DISCORD_INVITE_CHANNEL_ID: !!c.inviteChannel },
+        set: { DISCORD_CLIENT_ID: !!c.clientId, DISCORD_CLIENT_SECRET: !!c.clientSecret, DISCORD_BOT_TOKEN: !!c.botToken, DISCORD_PUBLIC_KEY: !!c.publicKey, DISCORD_GUILD_ID: !!c.guildId, DISCORD_VERIFIED_ROLE_ID: !!c.verifiedRole, DISCORD_INVITE_CHANNEL_ID: !!c.inviteChannel, DISCORD_ANNOUNCE_CHANNEL_ID: !!c.announceChannel },
         redirectUrl: site + '/auth/discord/callback', interactionsUrl: site + '/api/discord/interactions',
         botInviteUrl: c.clientId ? `https://discord.com/oauth2/authorize?client_id=${c.clientId}&scope=bot%20applications.commands&permissions=${BOT_PERMS}` + (c.guildId ? `&guild_id=${c.guildId}` : '') : '' }), true;
       if (!enabled()) return h.json(400, { error: 'Discord is not configured on the server yet.' }), true;
       try {
         if (p === '/api/admin/discord/commands' && req.method === 'POST') { await bot('PUT', `/applications/${c.clientId}/guilds/${c.guildId}/commands`, COMMANDS); return h.json(200, { ok: true }), true; }
         if (p === '/api/admin/discord/invite' && req.method === 'POST') return h.json(200, { invite: await makeInvite() }), true;
+        if (p === '/api/admin/discord/veto-notify' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e4)); return h.json(200, await vetoNotify(String(b.mid || ''), base(req))), true; }
         if (p === '/api/admin/discord/teams' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e4)); return h.json(200, { results: await teamsSetup(String(b.tid || '')) }), true; }
       } catch (e) { return h.json(502, { error: e.message }), true; }
       return h.json(404, { error: 'not found' }), true;
     }
     return false;
   }
-  return { handle, verifiedUser, enabled, inviteUrl: () => store.invite || '' };
+  return { handle, verifiedUser, enabled, announceDone, inviteUrl: () => store.invite || '' };
 }
 module.exports = { createDiscord };
