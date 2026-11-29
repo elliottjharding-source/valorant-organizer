@@ -14,6 +14,15 @@ S.list.forEach(t => { t.players = t.players || []; t.maxPlayers = t.maxPlayers ?
   if (!t.players.length) t.teams.forEach(tm => String(tm.players || '').split('\n').map(x => x.trim()).filter(Boolean).forEach(r => t.players.push({ id: uid(), riotId: r, discord: '', rank: 'Unranked', role: 'Flex', agent: '', teamId: tm.id })));
   t.teams.forEach(tm => { tm.players = ''; }); });
 S.obs = S.obs || { host: 'localhost', port: 4455, password: '', auto: true, record: true, gameScene: '', breakScene: '', autoconnect: false };
+let vetoStore = {};
+async function syncVetos() {
+  try {
+    vetoStore = await api('/api/admin/vetos'); let changed = false;
+    for (const t of S.list) for (const m of t.matches) { const e = vetoStore[m.id]; if (!e) continue; const v = { pool: e.pool, steps: e.steps.map(x => ({ ...x })) }; if (JSON.stringify(m.veto) !== JSON.stringify(v)) { m.veto = v; changed = true; } }
+    if (changed || (S.tab === 'matches') ) { const a = document.activeElement; if (!(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) render(); }
+  } catch {}
+}
+setInterval(() => { if (!document.hidden && (modal || S.tab === 'bracket')) syncVetos(); }, 8000);
 let dcfg = null, dResult = '';
 function loadDcfg() { api('/api/admin/discord/config').then(c => { dcfg = c; if (S.tab === 'discord') render(); }).catch(e => { dcfg = { enabled: false, set: {}, redirectUrl: '', interactionsUrl: '', botInviteUrl: '', error: e.message }; if (S.tab === 'discord') render(); }); }
 let pmodal = null, statSort = 'acs'; const sel = new Set();
@@ -357,8 +366,15 @@ function renderModal() {
   if (!m) { if (dlg.open) dlg.close(); return; }
   const A = label(t, m, 'a'), B = label(t, m, 'b'), v = m.veto, ready = m.a && m.b, nm = k => (k === 'a' ? A : B);
   let veto = '';
-  if (!ready) veto = '<p class="mut">Waiting for both teams.</p>';
-  else if (!v) veto = `<button class="btn red" data-act="vetoStart" data-id="${m.id}" ${t.pool.length < 3 ? 'disabled' : ''}>Start map veto (BO${boOf(t, m)}, ${t.pool.length} maps)</button>${t.pool.length < 3 ? ' <span class="mut">Add maps in Map Pool.</span>' : ''}`;
+  const cv = vetoStore[m.id], vu = k => `${location.origin}/veto.html?m=${m.id}${k ? '&k=' + k : ''}`;
+  if (cv) {
+    const done = v && v.steps.every(s => s.map && (s.act === 'ban' || s.side)), cvRow = (l, u) => `<div class="row" style="margin:4px 0"><b style="min-width:150px">${l}</b><span class="code grow" style="font-size:12px;word-break:break-all">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button></div>`;
+    veto = `<div class="card" style="margin:0"><div class="row"><b class="grow">Team veto page ${done ? '<span class="tag done">complete</span>' : '<span class="tag live">in progress</span>'}</b><button class="btn sm" data-act="cvReset" data-id="${m.id}">Reset</button></div>
+      <p class="mut">Send each captain their private link. They ban, pick and choose sides themselves, in turn. Everyone else can watch the public link.</p>
+      ${cvRow(esc(A) + ' captain', vu(cv.tokA))}${cvRow(esc(B) + ' captain', vu(cv.tokB))}${cvRow('Public / spectators', vu(''))}
+      ${v ? `<div class="steps" style="margin-top:10px">${v.steps.map(s => `<div class="step ${s.act}"><span class="k">${s.act}</span><span class="grow">${s.map ? '<b>' + esc(s.map) + '</b>' : '<span class="mut">—</span>'} ${s.team ? '<span class="mut">· ' + esc(nm(s.team)) + '</span>' : ''}</span>${s.side ? `<span class="tag done">${esc(nm(s.sideTeam))}: ${s.side}</span>` : ''}</div>`).join('')}</div>` : ''}</div>`;
+  } else if (!ready) veto = '<p class="mut">Waiting for both teams.</p>';
+  else if (!v) veto = `<div class="row"><button class="btn red" data-act="cvOpen" data-id="${m.id}" ${t.pool.length < 3 ? 'disabled' : ''}>Open team veto page (captains vote)</button><span class="mut">or</span><button class="btn" data-act="vetoStart" data-id="${m.id}" ${t.pool.length < 3 ? 'disabled' : ''}>Run it myself (${boOf(t, m)} · ${t.pool.length} maps)</button></div>${t.pool.length < 3 ? '<span class="mut">Add maps in the Maps tab first.</span>' : ''}`;
   else {
     const ci = curStep(v), st = ci >= 0 ? v.steps[ci] : null;
     const used = v.steps.map(s => s.map).filter(Boolean);
@@ -460,6 +476,8 @@ const actions = {
   acceptSignup: async d => { const x = pending.find(q => q.id === d.id), t = cur(); if (!x) return; addFromSignup(t, x); pending = pending.filter(q => q.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
   acceptAll: async () => { const t = cur(), list = pending.filter(q => q.tid === t.id); list.forEach(x => addFromSignup(t, x)); pending = pending.filter(q => q.tid !== t.id); render(); toast(list.length + ' players added'); for (const x of list) { try { await api('/api/signups/' + x.id, { method: 'DELETE' }); } catch {} } },
   rejectSignup: async d => { pending = pending.filter(q => q.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
+  cvOpen: async d => { const t = cur(), m = M(d.id); save(); await new Promise(r => setTimeout(r, 700)); try { const e = await api('/api/admin/veto/open', { method: 'POST', body: JSON.stringify({ mid: m.id, tid: t.id, pool: t.pool, steps: vetoPlan(t.pool.length, boOf(t, m)) }) }); vetoStore[m.id] = e; await syncVetos(); toast('Team veto opened — copy the captain links'); } catch (e) { toast('Failed: ' + e.message); } render(); },
+  cvReset: async d => { if (!confirm('Reset the team veto? Picks and bans made so far are lost.')) return; try { await api('/api/admin/veto/reset', { method: 'POST', body: JSON.stringify({ mid: d.id }) }); delete vetoStore[d.id]; M(d.id).veto = null; } catch (e) { toast('Failed: ' + e.message); } render(); },
   dRefresh: () => { dcfg = null; render(); },
   dCommands: async () => { try { await api('/api/admin/discord/commands', { method: 'POST' }); dResult = 'Slash commands registered: /verify /invite /team'; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
   dInvite: async () => { try { const r = await api('/api/admin/discord/invite', { method: 'POST' }); dcfg.invite = r.invite; dResult = 'Invite created: ' + r.invite; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
@@ -508,6 +526,7 @@ $('#dlg').addEventListener('close', () => { if (modal || pmodal) { modal = null;
 render();
 schedulePush();
 VT.loadMapArt().then(() => render());
+setTimeout(syncVetos, 1500);
 (async () => {
   const info = await D.info().catch(() => ({ urls: [] }));
   hostInfo = { running: true, port: info.port, urls: info.urls || [], autostart: false };

@@ -2,6 +2,7 @@
 // Zero-dependency tournament server: public site + signup API + live updates (SSE).
 // Run standalone (node server.js) or embedded in the desktop app (require + createServer).
 const { createDiscord } = require('./discord.js');
+const { createVeto } = require('./veto.js');
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
 
 const str = (v, n) => String(v ?? '').slice(0, n);
@@ -29,7 +30,7 @@ function sanitize(body) {
       teams: (t.teams || []).slice(0, 256).map(x => ({ id: str(x.id, 20), name: str(x.name, 60), players: str(x.players, 600), logo: /^https?:\/\/[^\s"'<>]{1,300}$/.test(x.logo || '') ? x.logo : '', color: /^#[0-9a-fA-F]{6}$/.test(x.color || '') ? x.color : '' })),
       matches: (t.matches || []).slice(0, 600).map(m => ({
         id: str(m.id, 20), r: +m.r || 0, i: +m.i || 0, a: m.a ? str(m.a, 20) : null, b: m.b ? str(m.b, 20) : null,
-        sa: num(m.sa), sb: num(m.sb), winner: m.winner ? str(m.winner, 20) : null, bye: !!m.bye, live: !!m.live, time: str(m.time, 30),
+        teamVeto: !!m.teamVeto, sa: num(m.sa), sb: num(m.sb), winner: m.winner ? str(m.winner, 20) : null, bye: !!m.bye, live: !!m.live, time: str(m.time, 30),
         code: t.publicCodes ? str(m.code, 40) : '',
         cur: m.cur && typeof m.cur === 'object' ? { map: str(m.cur.map, 30), ra: num(m.cur.ra), rb: num(m.cur.rb) } : null,
         stats: Object.fromEntries(Object.entries(m.stats && typeof m.stats === 'object' ? m.stats : {}).slice(0, 30).map(([k, v]) => [str(k, 20), { agent: str(v && v.agent, 20), k: num(v && v.k), d: num(v && v.d), a: num(v && v.a), acs: num(v && v.acs) }])),
@@ -76,6 +77,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
   setInterval(() => buckets.clear(), 3600e3).unref();
   const readBody = (req, max) => new Promise((res, rej) => { let b = '', n = 0; req.on('data', c => { n += c.length; if (n > max) { rej(new Error('too large')); req.destroy(); } else b += c; }); req.on('end', () => res(b)); req.on('error', rej); });
   const pub = path.join(__dirname, 'public');
+  const veto = createVeto({ dataDir, getDb: () => db, persist: () => persist(), broadcast: () => broadcast() });
   const discord = createDiscord({ dataDir, adminFile: ADMIN_FILE, secret: crypto.createHash('sha256').update('discord:' + key).digest('hex') });
 
   const server = http.createServer(async (req, res) => {
@@ -97,11 +99,12 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       }
       if (p === '/api/admin/info' && req.method === 'GET') { if (!admin()) return; const pt = server.address().port; return json(200, { port: pt, urls: lanAddresses().map(a => `http://${a}:${pt}`) }); }
       if (await discord.handle(req, res, p, { json, readBody, admin })) return;
+      if (await veto.handle(req, res, p, { json, readBody, admin, over, ip })) return;
       if (p === '/api/maps' && req.method === 'GET') { const d = await getMapArt(); res.setHeader('Cache-Control', 'public, max-age=3600'); return json(200, d); }
       if (p === '/healthz') return json(200, { ok: true });
       if (p === '/api/state' && req.method === 'GET') return json(200, { tournaments: db.tournaments, signupCounts: Object.fromEntries(db.tournaments.map(t => [t.id, db.signups.filter(s => s.tid === t.id).length])) });
       if (p === '/api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': ok\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
-      if (p === '/api/state' && req.method === 'PUT') { if (!admin()) return; db.tournaments = sanitize(JSON.parse(await readBody(req, 5e6))); persist(); broadcast(); return json(200, { ok: true }); }
+      if (p === '/api/state' && req.method === 'PUT') { if (!admin()) return; db.tournaments = sanitize(JSON.parse(await readBody(req, 5e6))); veto.overlay(db.tournaments); persist(); broadcast(); return json(200, { ok: true }); }
       if (p === '/api/signups' && req.method === 'POST') {
         if (over('signup', ip, 40, 3600e3)) return json(429, { error: 'Too many signups, try again later.' });
         const b = JSON.parse(await readBody(req, 10e3));

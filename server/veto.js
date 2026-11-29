@@ -1,0 +1,95 @@
+'use strict';
+// Captain map veto: each team gets a private link; the server enforces turn order and side choices.
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+
+const other = s => (s === 'a' ? 'b' : 'a');
+const str = (v, n) => String(v ?? '').slice(0, n);
+
+// What the veto is waiting for: { done } | { who, need: 'side', i } | { who, need: 'ban'|'pick', i }
+function turn(v) {
+  const steps = v.steps;
+  for (let i = 0; i < steps.length; i++) { const s = steps[i]; if (s.map && s.act !== 'ban' && !s.side) return { who: s.sideTeam, need: 'side', i }; }
+  const i = steps.findIndex(s => !s.map);
+  if (i < 0) return { done: true };
+  return { who: steps[i].team, need: steps[i].act, i };
+}
+function autoDecider(v) {
+  const i = v.steps.findIndex(s => !s.map);
+  if (i < 0 || v.steps[i].act !== 'decider') return;
+  const left = v.pool.filter(m => !v.steps.some(s => s.map === m));
+  if (left.length !== 1) return;
+  const lastBan = [...v.steps].reverse().find(s => s.act === 'ban' && s.map);
+  v.steps[i].map = left[0]; v.steps[i].sideTeam = lastBan ? other(lastBan.team) : 'b';
+}
+
+function createVeto({ dataDir, getDb, persist, broadcast }) {
+  const FILE = path.join(dataDir, 'vetos.json');
+  let store = {};
+  try { store = JSON.parse(fs.readFileSync(FILE, 'utf8')) || {}; } catch {}
+  const save = () => { fs.writeFileSync(FILE + '.tmp', JSON.stringify(store)); fs.renameSync(FILE + '.tmp', FILE); };
+  const pub = e => ({ steps: e.steps.map(s => ({ act: s.act, team: s.team, map: s.map, sideTeam: s.sideTeam, side: s.side })) });
+  // keep the published state in sync with captain vetoes (they win over whatever the admin last pushed)
+  function overlay(tournaments) {
+    for (const t of tournaments || []) for (const m of t.matches || []) { const e = store[m.id]; if (e) { m.veto = pub(e); m.teamVeto = true; } }
+  }
+  function publish(mid) { const db = getDb(); overlay(db.tournaments); persist(); broadcast(); }
+  const sideOf = (e, k) => (k && e.tokA && safeEq(k, e.tokA) ? 'a' : k && e.tokB && safeEq(k, e.tokB) ? 'b' : null);
+  function safeEq(a, b) { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); }
+
+  async function handle(req, res, p, h) {
+    // --- public ---
+    const mm = p.match(/^\/api\/veto\/([A-Za-z0-9_-]{1,20})$/);
+    if (mm && req.method === 'GET') {
+      const e = store[mm[1]]; const k = new URL(req.url, 'http://x').searchParams.get('k');
+      if (!e) return h.json(404, { error: 'No captain veto for this match.' }), true;
+      return h.json(200, { side: sideOf(e, k), pool: e.pool, steps: pub(e).steps, turn: turn(e) }), true;
+    }
+    if (p === '/api/veto' && req.method === 'POST') {
+      if (h.over('veto', h.ip, 120, 600e3)) return h.json(429, { error: 'Slow down.' }), true;
+      const b = JSON.parse(await h.readBody(req, 4e3)), e = store[str(b.mid, 20)];
+      if (!e) return h.json(404, { error: 'No captain veto for this match.' }), true;
+      const side = sideOf(e, b.k); if (!side) return h.json(403, { error: 'This link is view-only.' }), true;
+      const tn = turn(e);
+      if (tn.done) return h.json(400, { error: 'The veto is finished.' }), true;
+      if (tn.who !== side) return h.json(400, { error: "It's the other team's turn." }), true;
+      if (b.type === 'side') {
+        if (tn.need !== 'side') return h.json(400, { error: 'No side choice pending.' }), true;
+        if (!['Attack', 'Defend'].includes(b.side)) return h.json(400, { error: 'Pick Attack or Defend.' }), true;
+        e.steps[tn.i].side = b.side;
+      } else {
+        if (tn.need === 'side') return h.json(400, { error: 'Choose your starting side first.' }), true;
+        const map = str(b.map, 30);
+        if (!e.pool.includes(map) || e.steps.some(s => s.map === map)) return h.json(400, { error: 'That map is not available.' }), true;
+        e.steps[tn.i].map = map; autoDecider(e);
+      }
+      e.at = Date.now(); save(); publish(e.mid);
+      return h.json(200, { ok: true, steps: pub(e).steps, turn: turn(e) }), true;
+    }
+    // --- admin ---
+    if (p.startsWith('/api/admin/veto')) {
+      if (!h.admin()) return true;
+      if (p === '/api/admin/vetos' && req.method === 'GET') return h.json(200, store), true;
+      const b = req.method === 'POST' ? JSON.parse(await h.readBody(req, 2e4)) : {};
+      const mid = str(b.mid, 20);
+      if (p === '/api/admin/veto/open' && req.method === 'POST') {
+        if (!store[mid]) {
+          const pool = (Array.isArray(b.pool) ? b.pool : []).slice(0, 20).map(x => str(x, 30)).filter(Boolean);
+          const steps = (Array.isArray(b.steps) ? b.steps : []).slice(0, 20).map(s => ({ act: ['ban', 'pick', 'decider'].includes(s.act) ? s.act : 'ban', team: s.team === 'a' || s.team === 'b' ? s.team : null, map: null, sideTeam: s.act === 'pick' ? other(s.team) : null, side: null }));
+          if (pool.length < 3 || !steps.length) return h.json(400, { error: 'Need at least 3 maps.' }), true;
+          store[mid] = { mid, tid: str(b.tid, 20), pool, steps, tokA: crypto.randomBytes(12).toString('base64url'), tokB: crypto.randomBytes(12).toString('base64url'), at: Date.now() };
+          autoDecider(store[mid]); save(); publish(mid);
+        }
+        return h.json(200, store[mid]), true;
+      }
+      if (p === '/api/admin/veto/reset' && req.method === 'POST') {
+        delete store[mid]; save();
+        const db = getDb(); for (const t of db.tournaments) for (const m of t.matches) if (m.id === mid) { m.veto = null; delete m.teamVeto; }
+        persist(); broadcast(); return h.json(200, { ok: true }), true;
+      }
+      return h.json(404, { error: 'not found' }), true;
+    }
+    return false;
+  }
+  return { handle, overlay };
+}
+module.exports = { createVeto, turn };

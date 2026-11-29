@@ -36,3 +36,6 @@ Note: Discord needs slash-command replies within 3 seconds; a sleeping free Rend
 
 ## Demo
 Sidebar → **Load demo tournament** creates 8 teams, results, a live match, vetoes and stats to try everything.
+
+## Team map veto (captains vote)
+Match modal → **Open team veto page**. Each captain gets a private link (`/veto.html?m=<match>&k=<token>`); a public link lets everyone watch live. The server enforces turn order (ban/pick/side), rejects out-of-turn or view-only requests, auto-fills the decider, and publishes the result to the bracket, overlays and public site. The organiser panel mirrors the finished veto into the match.
