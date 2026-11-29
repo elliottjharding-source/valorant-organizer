@@ -4,100 +4,177 @@
 <link rel="stylesheet" href="/vt.css">
 <link rel="icon" href="/icon.png">
 <style>
-.hero{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:24px;margin-bottom:16px;border-radius:8px;border:1px solid var(--line);background:linear-gradient(120deg,#1b2733 40%,#3a1c22)}.hero h1{margin:6px 0 4px;font-size:28px}.hero button{font-size:16px;padding:12px 22px}
-@media(max-width:600px){main{padding:12px}.hero{padding:16px}.hero h1{font-size:22px}table{display:block;overflow-x:auto}}
-:root{--bg:#0f1923;--panel:#1b2733;--p2:#233342;--line:#33475a;--txt:#ece8e1;--mut:#8b97a3;--red:#ff4655;--grn:#3ddc97;--amb:#f5b942}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}
-header{padding:16px 20px;background:#0b121a;border-bottom:2px solid var(--red);display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-.logo{font-weight:900;letter-spacing:2px}.logo span{color:var(--red)}
-select,input,textarea,button{font:inherit;color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
-button{cursor:pointer;font-weight:700}button.red{background:var(--red);border-color:var(--red);color:#fff}
-nav{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}nav button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--mut)}nav button.on{color:var(--txt);border-color:var(--red)}
-main{max-width:1400px;margin:auto;padding:20px}.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;margin-bottom:16px}
-h2{margin:0 0 10px;font-size:15px;text-transform:uppercase;letter-spacing:1px}.mut{color:var(--mut)}
-.live{background:#2a1418;border-color:var(--red)}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--red);margin-right:6px;animation:p 1.2s infinite}@keyframes p{50%{opacity:.25}}
-.bracket{display:flex;gap:28px;overflow:auto;padding-bottom:12px}.col{display:flex;flex-direction:column;justify-content:space-around;min-width:230px;gap:12px}
-.col h4{margin:0;text-align:center;color:var(--mut);text-transform:uppercase;font-size:12px;letter-spacing:1px}
-.m{background:var(--panel);border:1px solid var(--line);border-radius:5px;overflow:hidden}.m.lv{border-color:var(--red)}
-.m .t{display:flex;justify-content:space-between;padding:7px 10px;gap:8px}.m .t+.t{border-top:1px solid var(--line)}.m .t.w{background:#1d3a35;font-weight:700}.m .t.l{color:var(--mut)}
-.m .f{font-size:11px;color:var(--mut);padding:3px 10px;background:#16212b;display:flex;justify-content:space-between}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-size:12px;text-transform:uppercase}
-.tag{padding:1px 8px;border-radius:10px;font-size:11px;font-weight:700;background:var(--p2)}.tag.lv{background:var(--red);color:#fff}.tag.done{background:#1d3a35;color:var(--grn)}
-label{display:block;margin:10px 0 4px;color:var(--mut);font-size:13px}input,textarea{width:100%}textarea{min-height:100px}
-.code{font-family:ui-monospace,Consolas,monospace;letter-spacing:2px;font-weight:700}pre{white-space:pre-wrap;margin:0;font:inherit;color:var(--mut)}
-.ok{color:var(--grn)}.err{color:var(--red)}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.teamgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}.teamgrid .card{margin:0}
-.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{background:#0f1923;border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:13px}
-dialog{background:#101b25;color:var(--txt);border:1px solid var(--red);border-radius:14px;padding:0;width:min(900px,95vw);max-height:92vh}dialog::backdrop{background:#000b}
-.dh{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#0a1118;border-radius:14px 14px 0 0}.db{padding:18px;overflow:auto;max-height:80vh}h3{margin:14px 0 8px;font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:1px}
-nav button{white-space:nowrap}header{position:sticky;top:0;z-index:5}
+:root{--bg:#0a1118;--bg2:#0f1923;--panel:#131f2b;--panel2:#1a2938;--line:#26394c;--txt:#ece8e1;--mut:#8b97a3;--red:#ff4655;--grn:#3ddc97;--amb:#f5b942;--a:#4aa8ff;--b:#ff4655}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 Inter,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+a{color:inherit}
+/* header */
+header{position:sticky;top:0;z-index:10;background:#0a1118e6;backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.hbar{max-width:1320px;margin:auto;display:flex;align-items:center;gap:16px;padding:12px 20px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-weight:900;letter-spacing:2px;font-size:15px;text-decoration:none}.logo img{width:28px;height:28px;border-radius:7px}.logo span{color:var(--red)}
+nav{display:flex;gap:2px;margin-left:auto;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+nav button{background:none;border:0;color:var(--mut);padding:8px 14px;border-radius:8px;cursor:pointer;font:inherit;font-weight:600;white-space:nowrap}
+nav button:hover{color:var(--txt);background:#ffffff08}nav button.on{color:#fff;background:#ff465518;box-shadow:inset 0 -2px 0 var(--red)}
+select,input,textarea{font:inherit;color:var(--txt);background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;width:100%}
+select:focus,input:focus,textarea:focus{outline:2px solid #ff465555;border-color:var(--red)}
+#sel{width:auto;max-width:260px;padding:7px 10px}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--panel2);color:var(--txt);border:1px solid var(--line);padding:10px 18px;border-radius:8px;cursor:pointer;font:inherit;font-weight:700;text-decoration:none;transition:.15s}
+.btn:hover{border-color:#5b7088}.btn.red{background:var(--red);border-color:var(--red);color:#fff}.btn.red:hover{background:#ff5d6a;transform:translateY(-1px)}
+main{flex:1;width:100%;max-width:1320px;margin:auto;padding:24px 20px 40px}
+/* hero */
+.hero{position:relative;overflow:hidden;border-radius:18px;padding:42px 40px 34px;margin-bottom:22px;border:1px solid var(--line);
+  background:radial-gradient(900px 400px at 85% -20%,#ff465533,transparent 60%),radial-gradient(800px 380px at 0% 120%,#4aa8ff22,transparent 60%),linear-gradient(135deg,#132131,#0b141d)}
+.hero::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,#ffffff06 0 2px,transparent 2px 26px);pointer-events:none}
+.hero::after{content:"";position:absolute;right:-60px;top:-40px;width:420px;height:420px;background:url(/icon.png) center/contain no-repeat;opacity:.05;transform:rotate(-12deg)}
+.hero>*{position:relative}
+.status{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:2px;text-transform:uppercase;padding:5px 12px;border-radius:999px;background:#ffffff12}
+.status.lv{background:var(--red);color:#fff}.status.ok{background:#1d3a35;color:var(--grn)}
+.hero h1{font-size:54px;line-height:1.05;margin:14px 0 10px;letter-spacing:1px;text-transform:uppercase;font-weight:900}
+.meta{display:flex;flex-wrap:wrap;gap:8px 22px;color:var(--mut);font-weight:600}.meta b{color:var(--txt)}
+.hero .cta{display:flex;gap:10px;margin-top:22px;flex-wrap:wrap}
+.cd{display:flex;gap:10px;margin-top:22px}.cd div{background:#0a1118aa;border:1px solid var(--line);border-radius:10px;padding:8px 14px;text-align:center;min-width:70px}.cd b{display:block;font-size:26px;font-variant-numeric:tabular-nums}.cd span{font-size:10px;letter-spacing:2px;color:var(--mut);text-transform:uppercase}
+.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px}.kpi b{font-size:28px;display:block;line-height:1.1}.kpi span{font-size:11px;letter-spacing:1.5px;color:var(--mut);text-transform:uppercase;font-weight:700}
+/* cards */
+.card{background:linear-gradient(180deg,var(--panel),#101a24);border:1px solid var(--line);border-radius:16px;padding:22px;margin-bottom:18px}
+h2{margin:0 0 14px;font-size:13px;text-transform:uppercase;letter-spacing:2px;color:#cfd8e0}h3{margin:16px 0 8px;font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:1.5px}
+.mut{color:var(--mut)}.empty{text-align:center;padding:50px 20px;color:var(--mut)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--red);animation:p 1.2s infinite}@keyframes p{50%{opacity:.25}}
+/* logos */
+.lg{width:var(--s,32px);height:var(--s,32px);object-fit:contain;flex:none;border-radius:8px}
+.lg.ini{display:inline-flex;align-items:center;justify-content:center;background:var(--c);font-weight:900;font-size:calc(var(--s,32px)*.38);color:#04121c;letter-spacing:.5px}
+/* live */
+.live{position:relative;border:1px solid var(--red);border-radius:16px;padding:20px 24px;margin-bottom:22px;background:linear-gradient(90deg,color-mix(in srgb,var(--a) 14%,#131f2b),#131f2b 40%,#131f2b 60%,color-mix(in srgb,var(--b) 14%,#131f2b))}
+.livehd{display:flex;align-items:center;gap:8px;font-size:12px;letter-spacing:2px;font-weight:800;color:var(--red);text-transform:uppercase;margin-bottom:10px}
+.lrow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:18px}
+.lt{display:flex;align-items:center;gap:14px;font-size:24px;font-weight:800;text-transform:uppercase;letter-spacing:1px}.lt.r{justify-content:flex-end}
+.lsc{text-align:center}.lsc .s{font-size:44px;font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:4px}.lsc .s i{color:var(--mut);font-style:normal;margin:0 6px}.lsc .m{font-size:12px;color:var(--mut);letter-spacing:2px;text-transform:uppercase}
+/* bracket */
+.bracket{display:flex;gap:44px;overflow-x:auto;padding:4px 2px 14px}
+.col{display:flex;flex-direction:column;min-width:250px}.cm{flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:16px}
+.col h4{margin:0 0 4px;text-align:center;color:var(--mut);text-transform:uppercase;font-size:12px;letter-spacing:2px}
+.bm{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.bm.lv{border-color:var(--red);box-shadow:0 0 0 3px #ff465522}
+.bm .t{display:flex;align-items:center;gap:10px;padding:9px 12px}.bm .t+.t{border-top:1px solid var(--line)}
+.bm .t .n{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bm .t b{font-variant-numeric:tabular-nums;min-width:18px;text-align:right}
+.bm .t.w{background:#3ddc9712}.bm .t.w .n{font-weight:800}.bm .t.w b{color:var(--grn)}.bm .t.l{opacity:.55}
+.bm .f{font-size:11px;color:var(--mut);padding:5px 12px;background:#0b141d;display:flex;justify-content:space-between;gap:8px}
+.col:not(:last-child) .bm::after{content:"";position:absolute;right:-45px;top:50%;width:44px;border-top:2px solid var(--line)}
+.champ{display:flex;align-items:center;gap:16px;padding:18px 22px;border-radius:16px;border:1px solid #ffd75a66;background:linear-gradient(90deg,#ffd75a18,transparent);margin-top:14px;font-size:22px;font-weight:800;letter-spacing:1px;text-transform:uppercase}.champ span{color:#ffd75a}
+/* matches */
+.mlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:14px}
+.mc{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}.mc.lv{border-color:var(--red)}
+.mc .top{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--mut);letter-spacing:1px;text-transform:uppercase;font-weight:700;margin-bottom:12px}
+.mc .row{display:flex;align-items:center;gap:10px;padding:4px 0}.mc .row .n{flex:1;font-weight:700;font-size:17px}.mc .row b{font-size:22px;font-variant-numeric:tabular-nums}.mc .row.w b{color:var(--grn)}.mc .row.l{opacity:.55}
+.vchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}.vchip{font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;padding:4px 9px;border-radius:6px;background:var(--g);text-shadow:0 1px 2px #000;position:relative}
+.vchip.ban{filter:grayscale(1) brightness(.6);text-decoration:line-through}
+.code{font-family:ui-monospace,Consolas,monospace;letter-spacing:2px;font-weight:700;background:var(--bg2);padding:3px 8px;border-radius:6px;border:1px solid var(--line)}
+.tag{padding:3px 10px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;background:#ffffff12}.tag.lv{background:var(--red);color:#fff}.tag.done{background:#1d3a35;color:var(--grn)}
+.sec{display:flex;align-items:center;gap:10px;margin:6px 0 12px;font-size:12px;letter-spacing:2px;text-transform:uppercase;font-weight:800;color:var(--mut)}.sec::after{content:"";flex:1;height:1px;background:var(--line)}
+/* teams */
+.teamgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+.tc{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.tc .th{display:flex;align-items:center;gap:14px;padding:16px 18px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,color-mix(in srgb,var(--c) 22%,transparent),transparent 70%);border-top:4px solid var(--c)}
+.tc .th h3{margin:0;color:var(--txt);font-size:20px;letter-spacing:1px}.tc .th small{display:block;color:var(--mut);font-size:12px;letter-spacing:1px;text-transform:uppercase}
+.pr{display:flex;align-items:center;gap:10px;padding:9px 18px;border-bottom:1px solid #ffffff08}.pr:last-child{border-bottom:0}.pr .n{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{display:inline-flex;align-items:center;gap:6px;background:var(--bg2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:13px}
+/* signup */
+.sgrid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px;align-items:start}
+label{display:block;margin:14px 0 6px;color:var(--mut);font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ok{color:var(--grn);font-weight:700}.err{color:var(--red);font-weight:700}
+.prog{height:10px;background:var(--bg2);border-radius:999px;overflow:hidden;border:1px solid var(--line)}.prog i{display:block;height:100%;background:linear-gradient(90deg,var(--red),#ff8a6a)}
+.how{display:flex;gap:12px;margin:12px 0}.how .n{flex:none;width:28px;height:28px;border-radius:50%;background:#ff465522;color:var(--red);display:flex;align-items:center;justify-content:center;font-size:13px}
+pre{white-space:pre-wrap;margin:0;font:inherit}
+/* dialog */
+dialog{background:#0f1923;color:var(--txt);border:1px solid var(--red);border-radius:16px;padding:0;width:min(900px,95vw);max-height:92vh;box-shadow:0 30px 80px #000c}dialog::backdrop{background:#000b;backdrop-filter:blur(3px)}
+.dh{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;background:#0a1118;border-bottom:1px solid var(--line)}.db{padding:20px;overflow:auto;max-height:80vh}
+footer{border-top:1px solid var(--line);color:var(--mut);font-size:13px;text-align:center;padding:18px}
+@media(max-width:900px){.sgrid{grid-template-columns:1fr}.strip{grid-template-columns:repeat(2,1fr)}.hero{padding:28px 22px}.hero h1{font-size:36px}.mlist{grid-template-columns:1fr}.lt{font-size:17px}.lsc .s{font-size:32px}}
+@media(max-width:560px){.two{grid-template-columns:1fr}.hbar{gap:10px}nav{margin-left:0;width:100%}#sel{max-width:none;flex:1}.lrow{grid-template-columns:1fr}.lt.r{justify-content:flex-start}.lsc{text-align:left}}
 </style></head><body>
-<header><div class="logo">V<span>//</span>TOURNAMENTS</div><select id="sel"></select><nav id="nav"></nav></header>
-<main id="main"><p class="mut">Loading…</p></main>
+<header><div class="hbar"><a class="logo" href="/"><img src="/icon.png" alt="">TOURNAMENTS</a><select id="sel"></select><nav id="nav"></nav></div></header>
+<main id="main"><div class="empty">Loading…</div></main>
+<footer>Live results update automatically · <a href="/overlay.html?demo=1&mode=matchup" target="_blank">Broadcast graphics</a></footer>
 <dialog id="pd"></dialog>
 <script src="/vt.js"></script>
 <script>
 const $=s=>document.querySelector(s),esc=VT.E;
-let D={tournaments:[],signupCounts:{}},cur=null,tab='bracket',msg='',statSort='acs';
+let D={tournaments:[],signupCounts:{}},cur=null,tab='bracket',msg='',statSort='acs',cdTimer=null;
 const T=()=>D.tournaments.find(t=>t.id===cur);
 const tn=(t,id)=>t.teams.find(x=>x.id===id);
 const R=t=>Math.max(...t.matches.map(m=>m.r))+1;
 const rn=(t,r)=>{const n=R(t)-r;return n===1?'Final':n===2?'Semi-finals':n===3?'Quarter-finals':'Round '+(r+1)};
 const lab=(t,m,s)=>{const x=tn(t,m[s]);return x?x.name:(m.r===0?'BYE':'TBD')};
 const bo=(t,m)=>m.r===R(t)-1?t.finalsBo:t.bo;
-const when=s=>s?new Date(s).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}):'';
+const when=s=>s?new Date(s).toLocaleString([], {weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+const colr=(t,id,i)=>{const c=(tn(t,id)||{}).color;return /^#[0-9a-f]{6}$/i.test(c||'')?c:(i%2?'#ff4655':'#4aa8ff')};
+const tidx=(t,id)=>t.teams.findIndex(x=>x.id===id);
+const logo=(t,id,s=32)=>{const x=tn(t,id);if(!x)return `<span class="lg ini" style="--s:${s}px;--c:#33475a">?</span>`;const ini=`<span class="lg ini" style="--s:${s}px;--c:${colr(t,id,tidx(t,id))}">${esc(x.name.slice(0,2).toUpperCase())}</span>`;return x.logo?`<img class="lg" style="--s:${s}px" src="${esc(x.logo)}" alt="" data-fb="${esc(ini)}" onerror="this.outerHTML=this.dataset.fb">`:ini};
+const short=s=>String(s||'').split('#')[0];
 async function load(){try{D=await (await fetch('/api/state')).json()}catch{}
   if(!T())cur=(location.hash.slice(1)&&D.tournaments.find(t=>t.id===location.hash.slice(1))?.id)||D.tournaments[0]?.id||null;render()}
-function vetoTxt(t,m){if(!m.veto)return '';const n=k=>k==='a'?lab(t,m,'a'):lab(t,m,'b');
-  return m.veto.steps.filter(s=>s.map).map(s=>s.act==='ban'?`<span class="mut">Ban: ${esc(s.map)} (${esc(n(s.team))})</span>`:`<b>${esc(s.map)}</b>${s.side?` <span class="mut">— ${esc(n(s.sideTeam))} ${esc(s.side)}</span>`:''}`).join('<br>')}
-function card(t,m){const row=s=>{const w=m.winner&&m.winner===m[s],l=m.winner&&!w&&m[s];return `<div class="t ${w?'w':l?'l':''}"><span>${esc(lab(t,m,s))}</span><b>${m.bye?'':esc(m[s==='a'?'sa':'sb'])}</b></div>`};
-  return `<div class="m ${m.live?'lv':''}">${row('a')}${row('b')}<div class="f"><span>${m.live?'<span class="dot"></span>LIVE':''}</span><span>${esc(when(m.time))}</span></div></div>`}
+function vchips(t,m){if(!m.veto)return '';return `<div class="vchips">${m.veto.steps.filter(s=>s.map).map(s=>`<span class="vchip ${s.act==='ban'?'ban':''}" style="--g:${VT.mapBg(s.map,'wide')}" title="${s.act}">${esc(s.map)}</span>`).join('')}</div>`}
+function bcard(t,m){const row=s=>{const w=m.winner&&m.winner===m[s],l=m.winner&&!w&&m[s];return `<div class="t ${w?'w':l?'l':''}">${m[s]?logo(t,m[s],24):''}<span class="n">${esc(lab(t,m,s))}</span><b>${m.bye?'':esc(m[s==='a'?'sa':'sb'])}</b></div>`};
+  return `<div class="bm ${m.live?'lv':''}">${row('a')}${row('b')}${m.bye?'':`<div class="f"><span>${m.live?'<span class="dot"></span> LIVE':m.winner?'Final':'BO'+bo(t,m)}</span><span>${esc(when(m.time))}</span></div>`}</div>`}
+function mcard(t,m){const row=s=>{const w=m.winner&&m.winner===m[s],l=m.winner&&!w;return `<div class="row ${w?'w':l?'l':''}">${logo(t,m[s],30)}<span class="n">${esc(lab(t,m,s))}</span><b>${m.winner||m.live?esc(m[s==='a'?'sa':'sb']):''}</b></div>`};
+  return `<div class="mc ${m.live?'lv':''}"><div class="top"><span>${rn(t,m.r)} · BO${bo(t,m)}</span>${m.live?'<span class="tag lv">● Live</span>':m.winner?'<span class="tag done">Final</span>':`<span>${esc(when(m.time))||'TBD'}</span>`}</div>${row('a')}${row('b')}${vchips(t,m)}${m.code?`<div style="margin-top:12px;font-size:13px" class="mut">Party code <span class="code">${esc(m.code)}</span></div>`:''}</div>`}
 const tabs={
- bracket(t){if(!t.matches.length)return '<div class="card mut">Bracket not published yet.</div>';const f=t.matches.find(m=>m.r===R(t)-1);
-  return `<div class="bracket">${Array.from({length:R(t)},(_,r)=>`<div class="col"><h4>${rn(t,r)} · BO${r===R(t)-1?t.finalsBo:t.bo}</h4>${t.matches.filter(m=>m.r===r).sort((a,b)=>a.i-b.i).map(m=>card(t,m)).join('')}</div>`).join('')}</div>${f.winner?`<div class="card"><h2>🏆 Champion: ${esc(tn(t,f.winner).name)}</h2></div>`:''}`},
- matches(t){const ms=t.matches.filter(m=>!m.bye).sort((a,b)=>(a.time||'9').localeCompare(b.time||'9')||a.r-b.r||a.i-b.i);
-  if(!ms.length)return '<div class="card mut">No matches yet.</div>';
-  return `<div class="card tscroll"><table><tr><th>Round</th><th>Match</th><th>When</th><th>Result</th><th>Maps</th><th>Code</th></tr>${ms.map(m=>`<tr><td>${rn(t,m.r)}<br><span class="mut">BO${bo(t,m)}</span></td><td>${esc(lab(t,m,'a'))} <span class="mut">vs</span> ${esc(lab(t,m,'b'))}</td><td>${esc(when(m.time))}</td>
-  <td>${m.live?`<span class="tag lv">LIVE ${esc(m.sa)}–${esc(m.sb)}</span>`:m.winner?`<span class="tag done">${esc(m.sa)}–${esc(m.sb)}</span>`:'<span class="tag">upcoming</span>'}</td><td>${vetoTxt(t,m)}</td><td class="code">${esc(m.code)}</td></tr>`).join('')}</table></div>`},
- teams(t){const un=t.players.filter(p=>!p.teamId);
-  const chip=p=>`<span class="chip">${esc(p.riotId)} ${VT.rolePill(p.role)} ${VT.rankPill(p.rank)}</span>`;
-  return `${t.teams.length?`<div class="teamgrid">${t.teams.map(x=>`<div class="card"><h2>${esc(x.name)}</h2><div class="chips">${t.players.filter(p=>p.teamId===x.id).map(chip).join('')||'<span class="mut">No players listed</span>'}</div></div>`).join('')}</div>`:'<div class="card mut">Teams will appear here once they are formed.</div>'}
-  ${un.length?`<div class="card"><h2>Waiting for a team (${un.length})</h2><div class="chips">${un.map(chip).join('')}</div></div>`:''}`},
- players(t){return `<div class="card">${VT.statsTable(t,{sort:statSort,attr:o=>`data-pid="${o.p.id}"`,sortAttr:k=>`data-sort="${k}"`})}<p class="mut">Click a player for their profile. Updated live as matches are entered.</p></div>`},
+ bracket(t){if(!t.matches.length)return '<div class="card empty">The bracket will appear here once teams are set.</div>';const f=t.matches.find(m=>m.r===R(t)-1);
+  return `<div class="card"><div class="bracket">${Array.from({length:R(t)},(_,r)=>`<div class="col"><h4>${rn(t,r)}</h4><div class="cm">${t.matches.filter(m=>m.r===r).sort((a,b)=>a.i-b.i).map(m=>bcard(t,m)).join('')}</div></div>`).join('')}</div></div>${f.winner?`<div class="champ">🏆 Champion <span>${esc(tn(t,f.winner).name)}</span></div>`:''}`},
+ matches(t){const ms=t.matches.filter(m=>!m.bye&&m.a&&m.b),lv=ms.filter(m=>m.live),up=ms.filter(m=>!m.live&&!m.winner).sort((a,b)=>(a.time||'9').localeCompare(b.time||'9')||a.r-b.r),dn=ms.filter(m=>m.winner).sort((a,b)=>b.r-a.r);
+  if(!ms.length)return '<div class="card empty">No matches yet.</div>';
+  const sec=(n,l)=>l.length?`<div class="sec">${n}</div><div class="mlist" style="margin-bottom:22px">${l.map(m=>mcard(t,m)).join('')}</div>`:'';
+  return sec('Live',lv)+sec('Upcoming',up)+sec('Completed',dn)},
+ teams(t){const un=t.players.filter(p=>!p.teamId),avg=ps=>ps.length?VT.RANKS[Math.round(ps.reduce((a,p)=>a+Math.max(0,VT.RANKS.indexOf(p.rank)),0)/ps.length)]:'—';
+  return `${t.teams.length?`<div class="teamgrid">${t.teams.map((x,i)=>{const ps=t.players.filter(p=>p.teamId===x.id);return `<div class="tc" style="--c:${colr(t,x.id,i)}"><div class="th">${logo(t,x.id,46)}<div><h3>${esc(x.name)}</h3><small>${ps.length} players · avg ${avg(ps)}</small></div></div>${ps.map(p=>`<div class="pr"><span class="n">${esc(p.riotId)}</span>${VT.rolePill(p.role)} ${VT.rankPill(p.rank)}</div>`).join('')||'<div class="pr mut">No players listed</div>'}</div>`}).join('')}</div>`:'<div class="card empty">Teams will appear here once they are formed.</div>'}
+  ${un.length?`<div class="card" style="margin-top:18px"><h2>Signed up, waiting for a team (${un.length})</h2><div class="chips">${un.map(p=>`<span class="chip">${esc(p.riotId)} ${VT.rankPill(p.rank)}${p.party?` <span class="pill">${esc(p.party)}</span>`:''}</span>`).join('')}</div></div>`:''}`},
+ players(t){return `<div class="card"><h2>Leaderboard</h2>${VT.statsTable(t,{sort:statSort,attr:o=>`data-pid="${o.p.id}"`,sortAttr:k=>`data-sort="${k}"`})}<p class="mut" style="margin-bottom:0">Click a column to sort · click a player for their profile.</p></div>`},
  maps(t){return `<div class="card"><h2>Map pool</h2>${VT.mapCards(t,{})}</div>`},
- signup(t){const taken=t.players.length+(D.signupCounts[t.id]||0);
-  if(!t.signupsOpen)return '<div class="card mut">Signups are closed.</div>';
+ signup(t){const taken=t.players.length+(D.signupCounts[t.id]||0),max=t.maxPlayers||50;
+  if(!t.signupsOpen)return '<div class="card empty">Signups are closed.</div>';
   const o=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('');
-  return `<div class="card" style="max-width:600px"><h2>Player signup</h2><p class="mut">${taken}/${t.maxPlayers||50} spots taken. One signup per player — the organiser will place you on a team.</p>
+  return `<div class="sgrid"><div class="card"><h2>Player signup</h2>
   <form id="su"><label>Riot ID</label><input name="riotId" maxlength="40" placeholder="Name#TAG" required>
   <label>Discord</label><input name="discord" maxlength="60" placeholder="username" required>
   <div class="two"><div><label>Current rank</label><select name="rank">${o(VT.RANKS,'Unranked')}</select></div><div><label>Preferred role</label><select name="role">${o(VT.ROLES,'Flex')}</select></div></div>
-  <label>Main agent (optional)</label><input name="agent" list="ag" maxlength="20"><datalist id="ag">${VT.AGENTS.map(a=>`<option value="${a}">`).join('')}</datalist>
-  <div class="two"><div><label>Party name (optional)</label><input name="party" maxlength="40" placeholder="Same name as your friends"></div><div><label>Team name (full teams only)</label><input name="teamName" maxlength="40" placeholder="If you're a full 5-stack"></div></div>
-  <p class="mut" style="margin:4px 0 0;font-size:13px">Playing with friends? Everyone enters the <b>same party name</b> (duo, trio, 4-stack or full team) so you're kept together. Leave blank to play solo.</p>
-  <label>Notes (optional)</label><input name="note" maxlength="200" placeholder="Availability, duo partner…">
-  <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
-  <p id="smsg" class="${msg.startsWith('✓')?'ok':'err'}">${esc(msg)}</p><button class="red">Sign up</button></form></div>`}
+  <label>Main agent <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="agent" list="ag" maxlength="20"><datalist id="ag">${VT.AGENTS.map(a=>`<option value="${a}">`).join('')}</datalist>
+  <div class="two"><div><label>Party name <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="party" maxlength="40" placeholder="Same as your friends"></div><div><label>Team name <span style="text-transform:none;letter-spacing:0">(full 5-stacks)</span></label><input name="teamName" maxlength="40"></div></div>
+  <label>Notes <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="note" maxlength="200" placeholder="Availability, anything the organiser should know">
+  <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;width:1px" aria-hidden="true">
+  <p id="smsg" class="${msg.startsWith('✓')?'ok':'err'}">${esc(msg)}</p><button class="btn red" style="width:100%;justify-content:center;padding:13px">Sign up</button></form></div>
+  <div><div class="card"><h2>Spots</h2><div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:8px"><span>${taken} signed up</span><span class="mut">${Math.max(0,max-taken)} left</span></div><div class="prog"><i style="width:${Math.min(100,taken/max*100)}%"></i></div></div>
+  <div class="card"><h2>How it works</h2><div class="how"><span class="n">1</span><div><b>Sign up solo</b> — leave party name blank and you'll be placed on a balanced team.</div></div>
+   <div class="how"><span class="n">2</span><div><b>With friends?</b> Everyone enters the <b>same party name</b>. Duos, trios and 4-stacks are kept together and filled to 5.</div></div>
+   <div class="how"><span class="n">3</span><div><b>Full 5-stack?</b> All five use the same party name and add your team name.</div></div>
+   <div class="how"><span class="n">4</span><div>The organiser confirms teams — check the <b>Teams</b> tab.</div></div></div></div></div>`}
 };
-function render(){const t=T();$('#sel').innerHTML=D.tournaments.map(x=>`<option value="${esc(x.id)}" ${x.id===cur?'selected':''}>${esc(x.name)}</option>`).join('');$('#sel').style.display=t?'':'none';
-  if(!t){$('#nav').innerHTML='';$('#main').innerHTML='<div class="card mut">No tournaments published yet. Check back soon.</div>';return}
-  $('#nav').innerHTML=['bracket','matches','teams','players','maps','signup'].map(k=>`<button data-t="${k}" class="${tab===k?'on':''}">${k==='signup'?'Sign up':k[0].toUpperCase()+k.slice(1)}</button>`).join('');
-  const live=t.matches.filter(m=>m.live);
+function render(){const t=T();$('#sel').innerHTML=D.tournaments.map(x=>`<option value="${esc(x.id)}" ${x.id===cur?'selected':''}>${esc(x.name)}</option>`).join('');$('#sel').style.display=D.tournaments.length>1?'':'none';
+  if(!t){$('#nav').innerHTML='';$('#main').innerHTML='<div class="card empty"><h2>No tournaments yet</h2>Check back soon.</div>';return}
+  $('#nav').innerHTML=[['bracket','Bracket'],['matches','Matches'],['teams','Teams'],['players','Players'],['maps','Maps'],['signup','Sign up']].map(([k,n])=>`<button data-t="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');
   const focus=document.activeElement&&document.activeElement.form&&document.activeElement.form.id==='su';
   if(focus&&tab==='signup')return;
-  const fin=t.matches.length&&t.matches.find(m=>m.r===R(t)-1).winner, st=fin?['Finished','done']:live.length?['Live','lv']:t.matches.length?['In progress','']:t.signupsOpen?['Registration open','done']:['Upcoming',''];
-  $('#main').innerHTML=`<div class="hero"><div><span class="tag ${st[1]}">${st[0]}</span><h1>${esc(t.name)}</h1><p class="mut" style="margin:0">${t.startDate?'Starts '+esc(when(t.startDate))+' · ':''}BO${t.bo}, final BO${t.finalsBo} · ${t.players.length} players · ${t.teams.length} teams</p></div>${t.signupsOpen&&tab!=='signup'?'<button class="red" data-t="signup">Sign up →</button>':''}</div>${t.description?`<div class="card"><h2>About</h2><pre style="color:var(--txt)">${esc(t.description)}</pre></div>`:''}
-  ${live.length?`<div class="card live"><h2><span class="dot"></span>Live now</h2>${live.map(m=>`<div style="font-size:18px;font-weight:700">${esc(lab(t,m,'a'))} <span class="code">${esc(m.sa)} – ${esc(m.sb)}</span> ${esc(lab(t,m,'b'))} <span class="mut" style="font-size:13px">${rn(t,m.r)}</span></div>`).join('')}</div>`:''}
-  ${tabs[tab](t)}`}
+  const live=t.matches.filter(m=>m.live),fin=t.matches.length&&t.matches.find(m=>m.r===R(t)-1).winner,
+    st=fin?['Finished','ok']:live.length?['● Live','lv']:t.matches.length?['In progress','']:t.signupsOpen?['Registration open','ok']:['Upcoming',''];
+  const played=t.matches.filter(m=>m.winner&&!m.bye).length,total=t.matches.filter(m=>!m.bye).length,future=t.startDate&&Date.parse(t.startDate)>Date.now();
+  $('#main').innerHTML=`<section class="hero"><span class="status ${st[1]}">${st[0]}</span><h1>${esc(t.name)}</h1>
+    <div class="meta">${t.startDate?`<span>📅 <b>${esc(when(t.startDate))}</b></span>`:''}<span>Format <b>BO${t.bo}</b> · Final <b>BO${t.finalsBo}</b></span><span>Single elimination</span></div>
+    ${future?'<div class="cd" id="cd"></div>':''}
+    <div class="cta">${t.signupsOpen&&tab!=='signup'?'<button class="btn red" data-t="signup">Sign up now →</button>':''}<button class="btn" data-t="bracket">View bracket</button></div></section>
+   <div class="strip"><div class="kpi"><b>${t.players.length}</b><span>Players</span></div><div class="kpi"><b>${t.teams.length}</b><span>Teams</span></div><div class="kpi"><b>${played}<span class="mut" style="font-size:16px">/${total||0}</span></b><span>Matches played</span></div><div class="kpi"><b>${live.length}</b><span>Live now</span></div></div>
+   ${live.map(m=>{const c=m.cur||{},rd=c.ra!==''&&c.ra!=null;return `<div class="live" style="--a:${colr(t,m.a,0)};--b:${colr(t,m.b,1)}"><div class="livehd"><span class="dot"></span> Live now · ${rn(t,m.r)} · BO${bo(t,m)}</div><div class="lrow"><div class="lt">${logo(t,m.a,44)}${esc(lab(t,m,'a'))}</div><div class="lsc"><div class="s">${esc(rd?c.ra:m.sa)}<i>:</i>${esc(rd?c.rb:m.sb)}</div><div class="m">${c.map?esc(c.map)+' · ':''}Series ${esc(m.sa||0)}–${esc(m.sb||0)}</div></div><div class="lt r">${esc(lab(t,m,'b'))}${logo(t,m.b,44)}</div></div></div>`}).join('')}
+   ${t.description?`<div class="card"><h2>About</h2><pre>${esc(t.description)}</pre></div>`:''}
+   ${tabs[tab](t)}`;
+  clearInterval(cdTimer);if(future){const two=n=>String(n).padStart(2,'0'),tick=()=>{const el=$('#cd');if(!el)return;const s=Math.max(0,Math.floor((Date.parse(t.startDate)-Date.now())/1000));el.innerHTML=[[Math.floor(s/86400),'Days'],[Math.floor(s/3600)%24,'Hours'],[Math.floor(s/60)%60,'Mins'],[s%60,'Secs']].map(([v,l])=>`<div><b>${two(v)}</b><span>${l}</span></div>`).join('')};tick();cdTimer=setInterval(tick,1000)}}
 $('#sel').onchange=e=>{cur=e.target.value;location.hash=cur;msg='';render()};
-$('#nav').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.t;render()}};
+$('#nav').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.t;render();scrollTo({top:0,behavior:'smooth'})}};
 $('#main').onclick=e=>{const b=e.target.closest('button[data-t]');if(b){tab=b.dataset.t;render();return}
   const h=e.target.closest('[data-sort]');if(h){statSort=h.dataset.sort;render();return}
-  const r=e.target.closest('[data-pid]');if(r){const t=T(),o=VT.playerStats(t).find(x=>x.p.id===r.dataset.pid);if(o){$('#pd').innerHTML=`<div class="dh"><b>Player profile</b><button class="close">✕</button></div><div class="db">${VT.profileHtml(t,o)}</div>`;$('#pd').showModal()}}};
+  const r=e.target.closest('[data-pid]');if(r){const t=T(),o=VT.playerStats(t).find(x=>x.p.id===r.dataset.pid);if(o){$('#pd').innerHTML=`<div class="dh"><b>Player profile</b><button class="btn close" style="padding:4px 10px">✕</button></div><div class="db">${VT.profileHtml(t,o)}</div>`;$('#pd').showModal()}}};
 $('#pd').onclick=e=>{if(e.target.closest('.close')||e.target===$('#pd'))$('#pd').close()};
 document.addEventListener('submit',async e=>{if(e.target.id!=='su')return;e.preventDefault();const f=e.target,b={tid:cur};new FormData(f).forEach((v,k)=>b[k]=v);
   const r=await fetch('/api/signups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
   const j=await r.json();msg=r.ok?'✓ You are signed up! The organiser will place you on a team.':(j.error||'Error');await load();$('#smsg')&&($('#smsg').className=r.ok?'ok':'err',$('#smsg').textContent=msg);if(r.ok)f.reset()});
-load();
+load();VT.loadMapArt().then(render);
 const es=new EventSource('/api/events');es.addEventListener('update',load);setInterval(load,60000);
 </script></body></html>

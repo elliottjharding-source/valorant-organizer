@@ -32,11 +32,28 @@ function sanitize(body) {
         code: t.publicCodes ? str(m.code, 40) : '',
         cur: m.cur && typeof m.cur === 'object' ? { map: str(m.cur.map, 30), ra: num(m.cur.ra), rb: num(m.cur.rb) } : null,
         stats: Object.fromEntries(Object.entries(m.stats && typeof m.stats === 'object' ? m.stats : {}).slice(0, 30).map(([k, v]) => [str(k, 20), { agent: str(v && v.agent, 20), k: num(v && v.k), d: num(v && v.d), a: num(v && v.a), acs: num(v && v.acs) }])),
-        veto: m.veto && Array.isArray(m.veto.steps) ? m.veto.steps.slice(0, 20).map(s => ({ act: str(s.act, 10), team: s.team ? str(s.team, 1) : null, map: s.map ? str(s.map, 30) : null, sideTeam: s.sideTeam ? str(s.sideTeam, 1) : null, side: s.side ? str(s.side, 10) : null })) : null
+        veto: m.veto && Array.isArray(m.veto.steps) ? { steps: m.veto.steps.slice(0, 20).map(s => ({ act: str(s.act, 10), team: s.team ? str(s.team, 1) : null, map: s.map ? str(s.map, 30) : null, sideTeam: s.sideTeam ? str(s.sideTeam, 1) : null, side: s.side ? str(s.side, 10) : null })) } : null
       }))
     });
   }
   return out;
+}
+
+// Official map artwork via valorant-api.com (cached for a day; empty on failure so pages fall back to gradients)
+let mapArt = { at: 0, data: {} };
+function fetchMapArt() {
+  return new Promise(resolve => {
+    const https = require('https');
+    const req = https.get('https://valorant-api.com/v1/maps', { timeout: 8000 }, res => {
+      let b = ''; res.on('data', c => { b += c; if (b.length > 5e6) req.destroy(); });
+      res.on('end', () => { try { const out = {}; for (const m of JSON.parse(b).data || []) if (m.displayName && m.splash) out[m.displayName] = { splash: m.splash, wide: m.listViewIcon || m.splash, tall: m.listViewIconTall || m.splash }; resolve(out); } catch { resolve(null); } });
+    });
+    req.on('timeout', () => req.destroy()); req.on('error', () => resolve(null));
+  });
+}
+async function getMapArt() {
+  if (Date.now() - mapArt.at > (Object.keys(mapArt.data).length ? 864e5 : 6e5)) { const d = await fetchMapArt(); mapArt = { at: Date.now(), data: d || mapArt.data }; }
+  return mapArt.data;
 }
 
 function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = console.log }) {
@@ -77,6 +94,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         return json(200, { ok: true });
       }
       if (p === '/api/admin/info' && req.method === 'GET') { if (!admin()) return; const pt = server.address().port; return json(200, { port: pt, urls: lanAddresses().map(a => `http://${a}:${pt}`) }); }
+      if (p === '/api/maps' && req.method === 'GET') { const d = await getMapArt(); res.setHeader('Cache-Control', 'public, max-age=3600'); return json(200, d); }
       if (p === '/healthz') return json(200, { ok: true });
       if (p === '/api/state' && req.method === 'GET') return json(200, { tournaments: db.tournaments, signupCounts: Object.fromEntries(db.tournaments.map(t => [t.id, db.signups.filter(s => s.tid === t.id).length])) });
       if (p === '/api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': ok\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }

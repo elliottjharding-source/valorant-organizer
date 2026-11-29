@@ -28,7 +28,7 @@ h2{margin:0 0 12px;font-size:13px;text-transform:uppercase;letter-spacing:1.5px;
 .tname{width:100%;font-weight:700;background:transparent;border-color:transparent;padding:2px 4px}.tname:hover{border-color:var(--line)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chip{background:#0f1923;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px}.chip em{color:var(--mut);font-style:normal;margin-left:4px}
 .bracket{display:flex;gap:30px;overflow:auto;padding-bottom:14px;align-items:stretch}
-.col{display:flex;flex-direction:column;justify-content:space-around;min-width:240px;gap:14px}
+.col{display:flex;flex-direction:column;min-width:240px;gap:8px}.cm{flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:14px}
 .col h4{margin:0;text-align:center;color:var(--mut);text-transform:uppercase;font-size:12px;letter-spacing:1px}
 .m{background:var(--panel);border:1px solid var(--line);border-radius:8px;cursor:pointer;overflow:hidden;transition:.15s}
 .m:hover{border-color:var(--red);transform:translateY(-1px)}
@@ -44,7 +44,7 @@ dialog::backdrop{background:#000b;backdrop-filter:blur(3px)}.dh{display:flex;jus
 .db{padding:18px;overflow:auto;max-height:80vh}
 .maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .map{position:relative;padding:26px 8px;text-align:center;border:1px solid #fff2;border-radius:8px;background:var(--panel);cursor:pointer;font-weight:800;letter-spacing:1px;text-shadow:0 2px 6px #000;overflow:hidden}
-.map::before{content:"";position:absolute;inset:0;background:#0006}.map{isolation:isolate}
+.map::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0002,#000a);z-index:-1}.map{isolation:isolate}
 .map:hover{border-color:#fff8}.map.off{opacity:.3;cursor:default;text-decoration:line-through}
 .steps{display:flex;flex-direction:column;gap:6px}
 .step{display:flex;gap:8px;align-items:center;padding:7px 10px;background:var(--panel);border-radius:6px;border-left:3px solid var(--line)}
@@ -67,3 +67,4 @@ table.st input{padding:4px 6px}
 @media (max-width:820px){.shell{flex-direction:column}aside{width:100%;height:auto;position:static;flex-direction:row;flex-wrap:wrap;align-items:center}nav{flex-direction:row;overflow-x:auto;width:100%}nav button{border-left:0;border-bottom:3px solid transparent;white-space:nowrap}nav button.on{border-bottom-color:var(--red)}.side-foot{display:none}main{padding:14px}}
 
 .pv{position:relative;width:640px;height:360px;max-width:100%;background:repeating-conic-gradient(#1a2733 0 25%,#142029 0 50%) 0 0/20px 20px;border:1px solid var(--line);overflow:hidden}.pv iframe{width:1920px;height:1080px;border:0;transform:scale(.3333);transform-origin:0 0;pointer-events:none}
+#pvwrap{position:absolute;z-index:3;margin:0}#pvslot{visibility:hidden}

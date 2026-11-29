@@ -200,7 +200,7 @@ const views = {
       <button class="btn red" data-act="gen" ${t.teams.length < 2 ? 'disabled' : ''}>Generate bracket</button></div>`;
     const R = roundsOf(t);
     return `<div class="row" style="margin-bottom:10px"><button class="btn" data-act="reset">Reset bracket</button><span class="mut">Click a match for party code, map veto and result.</span></div>
-    <div class="bracket">${Array.from({ length: R }, (_, r) => `<div class="col"><h4>${roundName(t, r)} · BO${r === R - 1 ? t.finalsBo : t.bo}</h4>${t.matches.filter(m => m.r === r).sort((a, b) => a.i - b.i).map(m => matchCard(t, m)).join('')}</div>`).join('')}</div>
+    <div class="bracket">${Array.from({ length: R }, (_, r) => `<div class="col"><h4>${roundName(t, r)} · BO${r === R - 1 ? t.finalsBo : t.bo}</h4><div class="cm">${t.matches.filter(m => m.r === r).sort((a, b) => a.i - b.i).map(m => matchCard(t, m)).join('')}</div></div>`).join('')}</div>
     ${(() => { const f = t.matches.find(m => m.r === R - 1); return f.winner ? `<div class="card" style="margin-top:14px"><h2>🏆 Champion: ${esc(teamOf(t, f.winner).name)}</h2></div>` : ''; })()}`;
   },
   matches(t) {
@@ -237,7 +237,7 @@ const views = {
         <div class="row"><label>Featured match <select data-change="tfield" data-k="featured"><option value="">Auto (live / next)</option>${t.matches.filter(m => m.a && m.b && !m.bye).map(m => `<option value="${m.id}" ${t.featured === m.id ? 'selected' : ''}>${esc(label(t, m, 'a'))} vs ${esc(label(t, m, 'b'))}</option>`).join('')}</select></label>
         <label>Player card <select data-change="tfield" data-k="scenePlayer"><option value="">—</option>${t.players.map(p => `<option value="${p.id}" ${t.scenePlayer === p.id ? 'selected' : ''}>${esc(p.riotId)}</option>`).join('')}</select></label></div><div class="sp"></div>
         <div class="row"><label class="grow">Casters <input data-change="tfield" data-k="casters" value="${esc(t.casters || '')}" placeholder="Tom & Sara" style="width:100%"></label><label class="grow" style="flex:2">Ticker text <input data-change="tfield" data-k="ticker" value="${esc(t.ticker || '')}" placeholder="Scrolling message along the bottom" style="width:100%"></label></div>
-        <h3>Preview (1920×1080)</h3><div class="pv"><iframe src="${esc(base)}&mode=program" tabindex="-1"></iframe></div></div>
+        <h3>Live preview (exactly what OBS shows)</h3><div class="pv" id="pvslot"></div></div>
       <div class="card"><h2>3 · Overlay sources</h2><p class="mut">Browser sources, transparent, update automatically. Add them in OBS at 1920×1080 or let me add them.</p>
         ${urls.map(([n, u]) => `<div class="row" style="margin:6px 0"><b style="min-width:260px">${n}</b><span class="code grow" style="font-size:12px;word-break:break-all">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button><a class="btn sm" target="_blank" href="${esc(u)}&demo=1">Preview</a></div>`).join('')}
         <div class="sp"></div><div class="row"><button class="btn red" data-act="obsSetup" ${st.connected ? '' : 'disabled'}>Add overlay to OBS scene</button><button class="btn" data-act="obsGame" ${st.connected ? '' : 'disabled'}>Add Valorant game capture (Windows)</button></div>
@@ -278,8 +278,17 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
   $('#main').innerHTML = t ? (views[S.tab] || views.overview)(t) : '<div class="empty"><h2>No tournaments yet</h2><p>Create one to manage teams, brackets, party codes and map vetoes.</p></div>';
   renderModal();
+  placePreview();
   save();
 }
+function placePreview() {
+  const w = $('#pvwrap'), slot = $('#pvslot'), t = cur(); if (!w) return;
+  if (!slot || !t) { w.hidden = true; return; }
+  const f = w.querySelector('iframe'), src = location.origin + '/overlay.html?t=' + t.id + '&mode=program';
+  if (f.dataset.src !== src) { f.src = src; f.dataset.src = src; }
+  const r = slot.getBoundingClientRect(); w.hidden = false; w.style.left = r.left + scrollX + 'px'; w.style.top = r.top + scrollY + 'px';
+}
+addEventListener('resize', placePreview); new ResizeObserver(() => placePreview()).observe(document.body);
 
 function renderModal() {
   const t = cur(), dlg = $('#dlg'), m = t && modal && t.matches.find(x => x.id === modal);
@@ -304,7 +313,7 @@ function renderModal() {
     veto = `<div class="grid2" style="grid-template-columns:1fr 1fr">
       <div class="steps">${v.steps.map((s, i) => `<div class="step ${s.act} ${i === ci ? 'cur' : ''}"><span class="k">${s.act}</span><span class="grow">${s.map ? '<b>' + esc(s.map) + '</b>' : '<span class="mut">—</span>'} ${s.team ? '<span class="mut">· ' + esc(nm(s.team)) + '</span>' : ''}</span>
         ${s.map && s.act !== 'ban' ? (s.side ? `<span class="tag done">${esc(nm(s.sideTeam))}: ${s.side}</span>` : (s.act === 'pick' ? `<span class="mut">${esc(nm(s.sideTeam))} picks side:</span> ` + sideBtns(m.id, i, [s.sideTeam]) : sideBtns(m.id, i, ['a', 'b'], nm))) : ''}</div>`).join('')}</div>
-      <div>${st ? `<h3>${st.act === 'decider' ? 'Decider' : esc(nm(st.team)) + ' — ' + st.act}</h3><div class="maps">${v.pool.map(mp => `<div class="map ${used.includes(mp) ? 'off' : ''}" style="background:${VT.mapGrad(mp)}" ${used.includes(mp) ? '' : `data-act="vetoMap" data-id="${m.id}" data-map="${esc(mp)}"`}>${esc(mp)}</div>`).join('')}</div>` : '<h3>Veto complete</h3>'}
+      <div>${st ? `<h3>${st.act === 'decider' ? 'Decider' : esc(nm(st.team)) + ' — ' + st.act}</h3><div class="maps">${v.pool.map(mp => `<div class="map ${used.includes(mp) ? 'off' : ''}" style="background:${VT.mapBg(mp, 'wide')}" ${used.includes(mp) ? '' : `data-act="vetoMap" data-id="${m.id}" data-map="${esc(mp)}"`}>${esc(mp)}</div>`).join('')}</div>` : '<h3>Veto complete</h3>'}
       <div class="sp"></div><div class="row"><button class="btn sm" data-act="vetoUndo" data-id="${m.id}">Undo</button><button class="btn sm" data-act="vetoReset" data-id="${m.id}">Reset veto</button></div></div></div>`;
   }
   const tp = id => t.players.filter(p => p.teamId === id);
@@ -441,6 +450,7 @@ document.addEventListener('change', e => {
 $('#dlg').addEventListener('close', () => { if (modal || pmodal) { modal = null; pmodal = null; render(); } });
 render();
 schedulePush();
+VT.loadMapArt().then(() => render());
 (async () => {
   const info = await D.info().catch(() => ({ urls: [] }));
   hostInfo = { running: true, port: info.port, urls: info.urls || [], autostart: false };
