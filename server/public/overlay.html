@@ -6,7 +6,8 @@
 <script>
 // OBS browser source: /overlay.html?t=<tournamentId>  (omit t for the first tournament). Shows the live match.
 const q=new URLSearchParams(location.search).get('t');
-async function go(){try{const d=await (await fetch('/api/state')).json(),t=d.tournaments.find(x=>x.id===q)||d.tournaments[0],bar=document.getElementById('bar');
+const demo=new URLSearchParams(location.search).has('demo');if(demo)document.body.style.background='#2b3a4a';
+async function go(){if(demo){a.textContent='Alpha';b.textContent='Bravo';s.textContent='7 – 5';r.textContent='Final';bar.classList.add('on');return}try{const d=await (await fetch('/api/state')).json(),t=d.tournaments.find(x=>x.id===q)||d.tournaments[0],bar=document.getElementById('bar');
  const m=t&&t.matches.find(m=>m.live);if(!m){bar.classList.remove('on');return}
  const n=id=>(t.teams.find(x=>x.id===id)||{name:'TBD'}).name,R=Math.max(...t.matches.map(x=>x.r))+1,k=R-m.r;
  a.textContent=n(m.a);b.textContent=n(m.b);s.textContent=m.sa+' – '+m.sb;r.textContent=k===1?'Final':k===2?'Semi-final':k===3?'Quarter-final':'Round '+(m.r+1);bar.classList.add('on')}catch{}}
