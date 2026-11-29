@@ -187,6 +187,83 @@ function makeDemo() {
   return t;
 }
 
+// ---------- autopilot ----------
+const AP_DEF = { on: false, signups: true, teamsAt: '', whenFull: true, teamSize: 5, closeSignups: true, bracket: true, schedule: true, gap: 20, veto: true, lead: 30, discord: true, live: true, results: true };
+const ap = t => (t.auto = Object.assign({}, AP_DEF, t.auto || {}));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const toInput = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+function apLog(t, msg, bad) { t.autoLog = t.autoLog || []; t.autoLog.unshift({ at: Date.now(), msg, bad: !!bad }); t.autoLog.length = Math.min(t.autoLog.length, 50); }
+async function ensureDcfg() { if (!dcfg) { try { dcfg = await api('/api/admin/discord/config'); } catch { dcfg = { enabled: false, set: {} }; } } return dcfg; }
+async function say(text) { try { if ((await ensureDcfg()).enabled) await api('/api/admin/discord/announce', { method: 'POST', body: JSON.stringify({ text }) }); } catch {} }
+async function flush() { save(); await sleep(1000); }
+function applyBins(t, res) { res.bins.forEach(b => { let tm = b.team; if (!tm) { tm = { id: uid(), name: b.name, players: '' }; t.teams.push(tm); } b.add.forEach(p => { p.teamId = tm.id; }); }); }
+const avgRank = (t, tm) => { const ms = t.players.filter(p => p.teamId === tm.id); return ms.length ? ms.reduce((a, p) => a + Math.max(0, VT.RANKS.indexOf(p.rank)), 0) / ms.length : 0; };
+function pickCaptains(t) { t.teams.forEach(tm => { const ms = t.players.filter(p => p.teamId === tm.id).sort((a, b) => (b.discordId ? 1 : 0) - (a.discordId ? 1 : 0) || VT.RANKS.indexOf(b.rank) - VT.RANKS.indexOf(a.rank)); if (ms.length && !tm.captain) tm.captain = ms[0].id; }); }
+function applyResult(t, m, sa, sb) { m.sa = sa; m.sb = sb; m.live = false; m.winner = sa > sb ? m.a : m.b; recompute(t); }
+async function apTournament(t, a) {
+  let changed = false; const nm = (m, k) => label(t, m, k);
+  // 1 · signups → players
+  try { const all = await api('/api/signups'); pending = all; } catch {}
+  const pend = pending.filter(x => x.tid === t.id);
+  if (a.signups && pend.length) { pend.forEach(x => addFromSignup(t, x)); pending = pending.filter(x => x.tid !== t.id); for (const x of pend) { try { await api('/api/signups/' + x.id, { method: 'DELETE' }); } catch {} } apLog(t, `Accepted ${pend.length} signup${pend.length > 1 ? 's' : ''} (${t.players.length} players)`); changed = true; }
+  // 2 · teams
+  if (!t.generated && !t.apTeams && t.players.some(p => !p.teamId)) {
+    const size = Math.max(1, +a.teamSize || 5), time = a.teamsAt && Date.parse(a.teamsAt) <= Date.now(), full = a.whenFull && t.players.length >= (t.maxPlayers ?? 50);
+    if (time || full) {
+      const res = makeTeams(t, size, 'Team');
+      if (res.bins.length >= 2) {
+        applyBins(t, res); t.teams.sort((x, y) => avgRank(t, y) - avgRank(t, x)); pickCaptains(t); t.apTeams = true; if (a.closeSignups) t.signupsOpen = false;
+        apLog(t, `Formed ${t.teams.length} teams from ${t.players.length - res.left.length} players${res.left.length ? ` (${res.left.length} left over as subs)` : ''}${time ? '' : ' — signups were full'}`); changed = true;
+        if (a.discord && (await ensureDcfg()).enabled) { await flush(); try { const r = await api('/api/admin/discord/teams', { method: 'POST', body: JSON.stringify({ tid: t.id }) }); apLog(t, 'Discord: team roles & channels created'); await say(`👥 **${t.name}: teams are set!**\n${t.teams.map((x, i) => `${i + 1}. ${x.name}`).join('\n')}`); } catch (e) { apLog(t, 'Discord team setup failed: ' + e.message, true); } }
+      } else if (t.apNote !== 'few') { t.apNote = 'few'; apLog(t, `Waiting: need at least ${2 * size} players to make 2 teams of ${size} (have ${t.players.length})`, true); changed = true; }
+    }
+  }
+  // 3 · bracket
+  if (a.bracket && t.apTeams && !t.generated && t.teams.length >= 2) { generate(t); apLog(t, `Bracket generated (${t.teams.length} teams, seeded by average rank)`); changed = true; await say(`🏆 **${t.name}: the bracket is live!** ${location.origin}`); }
+  if (!t.generated) return changed;
+  // 4 · schedule
+  if (a.schedule) {
+    const ms = t.matches.filter(m => !m.bye && m.a && m.b && !m.winner && !m.time).sort((x, y) => x.r - y.r || x.i - y.i);
+    if (ms.length) {
+      let last = Math.max(Date.now() + 5 * 60000, Date.parse(t.startDate || '') || 0, ...t.matches.map(m => (m.time ? Date.parse(m.time) + (+a.gap || 20) * 60000 : 0)));
+      ms.forEach(m => { m.time = toInput(last); apLog(t, `Scheduled ${nm(m, 'a')} vs ${nm(m, 'b')} for ${m.time.replace('T', ' ')}`); last += (+a.gap || 20) * 60000; }); changed = true;
+    }
+  }
+  // 5 · captain veto
+  if (a.veto && t.pool.length >= 3) {
+    for (const m of t.matches.filter(x => !x.bye && x.a && x.b && !x.winner && !x.live)) {
+      if (vetoStore[m.id] || (m.time && Date.parse(m.time) > Date.now() + (+a.lead || 30) * 60000)) continue;
+      try {
+        await flush(); const e = await api('/api/admin/veto/open', { method: 'POST', body: JSON.stringify({ mid: m.id, tid: t.id, pool: t.pool, steps: vetoPlan(t.pool.length, boOf(t, m)) }) }); vetoStore[m.id] = e;
+        apLog(t, `Opened map veto: ${nm(m, 'a')} vs ${nm(m, 'b')}`); changed = true;
+        if (a.discord && (await ensureDcfg()).enabled) { try { const r = await api('/api/admin/discord/veto-notify', { method: 'POST', body: JSON.stringify({ mid: m.id }) }); const bad = r.dms.filter(d => !d.ok); apLog(t, `Discord: veto links sent${bad.length ? ' — could not DM ' + bad.map(d => d.team + ' (' + d.why + ')').join(', ') : ''}`, bad.length > 0); } catch (err) { apLog(t, 'Discord veto message failed: ' + err.message, true); } }
+      } catch (e) { apLog(t, 'Could not open veto: ' + e.message, true); }
+    }
+  }
+  // 6 · party code → live
+  for (const m of t.matches.filter(x => !x.bye && x.a && x.b && !x.winner)) {
+    const e = vetoStore[m.id]; if (!e) continue;
+    if (e.code && m.code !== e.code) { m.code = e.code; changed = true; }
+    const done = e.steps && e.steps.every(s => s.map && (s.act === 'ban' || s.side));
+    if (a.live && done && e.code && !m.live) {
+      m.live = true; const pick = e.steps.filter(s => s.map && s.act !== 'ban')[0]; m.cur = { map: pick ? pick.map : '', ra: '', rb: '' }; apLog(t, `LIVE: ${nm(m, 'a')} vs ${nm(m, 'b')} (party code shared)`); changed = true; obsAuto('live'); await say(`🔴 **LIVE: ${nm(m, 'a')} vs ${nm(m, 'b')}** — ${t.name}\nWatch: ${location.origin}`);
+    }
+    // 7 · results
+    if (a.results && e.result) { applyResult(t, m, e.result.sa, e.result.sb); apLog(t, `Result: ${nm(m, 'a')} ${e.result.sa}–${e.result.sb} ${nm(m, 'b')} (both captains agreed)`); changed = true; obsAuto('end'); await say(`✅ **${nm(m, 'a')} ${e.result.sa}–${e.result.sb} ${nm(m, 'b')}** — ${t.name}`);
+      const f = t.matches.find(x => x.r === roundsOf(t) - 1); if (f && f.winner) { apLog(t, `Champion: ${teamOf(t, f.winner).name}`); t.scene = 'summary'; await say(`🏆 **${teamOf(t, f.winner).name} win ${t.name}!** GG to everyone.`); } }
+    if (e.dispute && !m.winner && !m.apDispute) { m.apDispute = true; apLog(t, `Score dispute: ${nm(m, 'a')} vs ${nm(m, 'b')} — the captains reported different scores. Resolve it in the Autopilot tab.`, true); changed = true; await say(`⚠ **Score dispute:** ${nm(m, 'a')} vs ${nm(m, 'b')} — the organiser has been flagged.`); }
+    if (!e.dispute && m.apDispute) { m.apDispute = false; }
+  }
+  return changed;
+}
+let apBusy = false;
+async function apTick() {
+  if (apBusy || !S.list.some(t => ap(t).on)) return; apBusy = true; let changed = false;
+  try { await syncVetos(); for (const t of S.list) { const a = ap(t); if (a.on) { try { if (await apTournament(t, a)) changed = true; } catch (e) { apLog(t, 'Autopilot error: ' + e.message, true); changed = true; } } } }
+  finally { apBusy = false; if (changed) { const el = document.activeElement; if (!(el && /INPUT|SELECT|TEXTAREA/.test(el.tagName)) || S.tab === 'autopilot') render(); else save(); } }
+}
+setInterval(apTick, 10000); setTimeout(apTick, 4000);
+
 // ---------- views ----------
 const views = {
   overview(t) {
@@ -288,6 +365,33 @@ const views = {
         <div class="sp"></div><div class="row"><button class="btn red" data-act="obsSetup" ${st.connected ? '' : 'disabled'}>Add overlay to OBS scene</button><button class="btn" data-act="obsGame" ${st.connected ? '' : 'disabled'}>Add Valorant game capture (Windows)</button></div>
         <p class="mut">Adds to the selected <b>Game scene</b> (or the current scene). The game capture hooks the VALORANT window automatically once the game is running. Valorant has no public spectator API, so the in-game camera/observer is still controlled in the game's own observer client.</p></div>`;
   },
+  autopilot(t) {
+    const a = ap(t), st = [['Signups', t.players.length + ' players', t.players.length > 0], ['Teams', t.teams.length + ' teams', t.teams.length >= 2 && t.apTeams], ['Bracket', t.generated ? 'live' : 'waiting', t.generated], ['Matches', t.matches.filter(m => m.winner && !m.bye).length + '/' + t.matches.filter(m => !m.bye).length, t.generated && t.matches.filter(m => !m.bye).every(m => m.winner)], ['Champion', (() => { const f = t.generated && t.matches.find(m => m.r === roundsOf(t) - 1); return f && f.winner ? teamOf(t, f.winner).name : '—'; })(), t.generated && !!t.matches.find(m => m.r === roundsOf(t) - 1).winner]];
+    const dis = t.matches.filter(m => !m.winner && vetoStore[m.id] && vetoStore[m.id].dispute);
+    const chk = (k, l, h) => `<label class="chk" title="${esc(h || '')}"><input type="checkbox" data-change="apfield" data-k="${k}" ${a[k] ? 'checked' : ''}>${l}</label>`;
+    return `<div class="page-h"><h1>Autopilot</h1><span class="tag ${a.on ? 'done' : 'tbd'}">${a.on ? '● running' : 'off'}</span></div>
+      <div class="card ${a.on ? '' : ''}"><div class="row"><div class="grow"><h2 style="margin:0">Run the whole tournament automatically</h2><p class="mut" style="margin:6px 0 0">Signups → teams → bracket → schedule → captain vetoes → party codes → live → results → champion, with Discord updates at every step. <b>It runs while this panel is open</b> (leave it open on your stream PC). Check it every 10 seconds.</p></div>
+        <button class="btn ${a.on ? '' : 'red'}" style="font-size:16px;padding:12px 26px" data-act="apToggle">${a.on ? 'Turn autopilot OFF' : '▶ Turn autopilot ON'}</button></div></div>
+      <div class="stats">${st.map(([n, v, ok]) => `<div class="stat ${ok ? 'hot' : ''}"><b style="font-size:22px">${esc(v)}</b><span>${n}</span></div>`).join('')}</div>
+      ${dis.length ? `<div class="card live"><h2>⚠ Needs you: score disputes</h2>${dis.map(m => { const r = vetoStore[m.id].reports || {}; return `<div class="team"><div class="grow"><b>${esc(label(t, m, 'a'))}</b> vs <b>${esc(label(t, m, 'b'))}</b><small>${esc(label(t, m, 'a'))} captain said ${r.a ? r.a.sa + '–' + r.a.sb : '—'} · ${esc(label(t, m, 'b'))} captain said ${r.b ? r.b.sa + '–' + r.b.sb : '—'}</small></div>
+        ${r.a ? `<button class="btn sm" data-act="apResolve" data-id="${m.id}" data-m="a">Use ${esc(label(t, m, 'a'))}'s</button>` : ''}${r.b ? `<button class="btn sm" data-act="apResolve" data-id="${m.id}" data-m="b">Use ${esc(label(t, m, 'b'))}'s</button>` : ''}<button class="btn sm" data-act="apResolve" data-id="${m.id}" data-m="clear">Ask again</button></div>`; }).join('')}</div>` : ''}
+      ${a.on && a.discord && dcfg && dcfg.enabled && !t.requireDiscord ? `<div class="card" style="border-color:var(--amb)"><b style="color:var(--amb)">⚠ Captains can only be messaged if they verified with Discord.</b> <span class="mut">Turn on "Require Discord verification" in the Discord tab so every player can be reached.</span></div>` : ''}
+      ${a.on && (!dcfg || !dcfg.enabled) ? `<div class="card" style="border-color:var(--amb)"><b style="color:var(--amb)">Discord isn't connected.</b> <span class="mut">Autopilot still runs, but captains won't be messaged — send them the links below yourself (or finish the Discord setup).</span></div>` : ''}
+      ${(() => { const open = t.matches.filter(m => !m.winner && vetoStore[m.id]); if (!open.length) return ''; const cp = (l, u) => `<div class="row" style="margin:3px 0"><b style="min-width:170px">${l}</b><span class="code grow" style="font-size:11px;word-break:break-all">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button></div>`; return `<div class="card"><h2>Open matches — captain links</h2><p class="mut" style="margin-top:0">Sent automatically by Discord when possible. If a captain wasn't reachable, copy their link here.</p>${open.map(m => { const e = vetoStore[m.id], u = k => location.origin + '/veto.html?m=' + m.id + (k ? '&k=' + k : ''); return `<div style="margin-bottom:12px"><b>${esc(label(t, m, 'a'))} vs ${esc(label(t, m, 'b'))}</b>${e.code ? ` <span class="pill pill-on">code shared</span>` : ''}${e.reports && (e.reports.a || e.reports.b) ? ' <span class="pill">score reported</span>' : ''}${cp(esc(label(t, m, 'a')) + ' captain', u(e.tokA))}${cp(esc(label(t, m, 'b')) + ' captain', u(e.tokB))}</div>`; }).join('')}</div>`; })()}
+      <div class="grid2" style="grid-template-columns:1fr 1fr"><div class="card"><h2>What to automate</h2>
+        <div class="row" style="flex-direction:column;align-items:stretch;gap:8px">
+        ${chk('signups', 'Accept signups automatically')}
+        <div class="row">${chk('whenFull', 'Make teams when signups are full')}<span class="mut">or at</span><input type="datetime-local" data-change="apfield" data-k="teamsAt" value="${esc(a.teamsAt)}" style="width:210px"></div>
+        <div class="row"><label>Team size <input type="number" min="1" max="10" data-change="apfield" data-k="teamSize" value="${a.teamSize}" style="width:70px"></label>${chk('closeSignups', 'Close signups when teams are made')}</div>
+        ${chk('bracket', 'Generate the bracket (seeded by average rank)')}
+        <div class="row">${chk('schedule', 'Schedule matches')}<label>gap <input type="number" min="0" data-change="apfield" data-k="gap" value="${a.gap}" style="width:70px"> min</label></div>
+        <div class="row">${chk('veto', 'Open the captain map veto')}<label>starts <input type="number" min="0" data-change="apfield" data-k="lead" value="${a.lead}" style="width:70px"> min before the match</label></div>
+        ${chk('discord', 'Send everything to Discord (roles, DMs, announcements)')}
+        ${chk('live', 'Go live automatically once the party code is shared (also starts OBS if connected)')}
+        ${chk('results', 'Accept the result when both captains report the same score')}</div></div>
+      <div class="card"><h2>Activity</h2>${(t.autoLog || []).length ? `<div style="max-height:420px;overflow:auto">${t.autoLog.map(l => `<div class="chk2" style="cursor:default;${l.bad ? 'color:var(--amb)' : ''}"><span style="width:62px;color:var(--mut)">${new Date(l.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>${esc(l.msg)}</div>`).join('')}</div>` : '<p class="mut">Nothing yet. Turn autopilot on and it will log every step here.</p>'}</div></div>
+      <div class="card"><h2>What stays manual (Valorant can't be controlled from outside)</h2><p class="mut" style="margin:0">• Creating the party/lobby in Valorant (the captain does it and pastes the code) • Playing • The in-game observer camera • Player K/D/A stats (enter them in the match if you want stats pages) • Per-round live score. Everything else above runs by itself.</p></div>`;
+  },
   discord(t) {
     if (!dcfg) { loadDcfg(); return '<div class="card">Loading Discord settings…</div>'; }
     const c = dcfg, ok = c.enabled, row = (k, need) => `<div class="row" style="margin:3px 0"><span class="pill ${c.set[k] ? 'pill-on' : ''}">${c.set[k] ? '✓ set' : need ? 'missing' : 'optional'}</span><span class="code" style="font-size:12px">${k}</span></div>`;
@@ -348,6 +452,7 @@ function render() {
   $('#tabs').style.display = t ? '' : 'none';
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
   $('#main').innerHTML = t ? (views[S.tab] || views.overview)(t) : '<div class="empty"><h2>No tournaments yet</h2><p>Create one to manage teams, brackets, party codes and map vetoes.</p><button class="btn red" data-act="demoT">Load demo tournament</button></div>';
+  { const on = S.list.filter(x => ap(x).on).length, el = $('#apst'); if (el) { el.textContent = on ? '⚡ Autopilot ON' : ''; el.style.color = 'var(--grn)'; } }
   renderModal();
   placePreview();
   save();
@@ -488,6 +593,11 @@ const actions = {
   rejectSignup: async d => { pending = pending.filter(q => q.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
   cvOpen: async d => { const t = cur(), m = M(d.id); save(); await new Promise(r => setTimeout(r, 700)); try { const e = await api('/api/admin/veto/open', { method: 'POST', body: JSON.stringify({ mid: m.id, tid: t.id, pool: t.pool, steps: vetoPlan(t.pool.length, boOf(t, m)) }) }); vetoStore[m.id] = e; await syncVetos(); toast('Team veto opened — copy the captain links'); if (S.dAuto) cvNotify(m.id); } catch (e) { toast('Failed: ' + e.message); } render(); },
   cvDiscord: d => cvNotify(d.id),
+  apToggle: () => { const t = cur(), a = ap(t); a.on = !a.on; if (a.on) { loadPending(true); ensureDcfg(); } apLog(t, a.on ? 'Autopilot turned ON' : 'Autopilot turned OFF'); render(); if (a.on) setTimeout(apTick, 300); },
+  apResolve: async d => { const t = cur(), m = M(d.id), e = vetoStore[d.id]; if (!e) return; try {
+      if (d.m === 'clear') { await api('/api/admin/veto/clear-report', { method: 'POST', body: JSON.stringify({ mid: d.id }) }); m.apDispute = false; apLog(t, 'Asked the captains to report again'); }
+      else { const r = (e.reports || {})[d.m]; if (r) { applyResult(t, m, r.sa, r.sb); await api('/api/admin/veto/clear-report', { method: 'POST', body: JSON.stringify({ mid: d.id }) }); apLog(t, `Resolved dispute: ${label(t, m, 'a')} ${r.sa}–${r.sb} ${label(t, m, 'b')}`); obsAuto('end'); say(`✅ **${label(t, m, 'a')} ${r.sa}–${r.sb} ${label(t, m, 'b')}** — ${t.name}`); } }
+      await syncVetos(); } catch (er) { toast('Failed: ' + er.message); } render(); },
   cvReset: async d => { if (!confirm('Reset the team veto? Picks and bans made so far are lost.')) return; try { await api('/api/admin/veto/reset', { method: 'POST', body: JSON.stringify({ mid: d.id }) }); delete vetoStore[d.id]; M(d.id).veto = null; } catch (e) { toast('Failed: ' + e.message); } render(); },
   dRefresh: () => { dcfg = null; render(); },
   dCommands: async () => { try { await api('/api/admin/discord/commands', { method: 'POST' }); dResult = 'Slash commands registered: /verify /invite /team'; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
@@ -513,6 +623,7 @@ const changes = {
   pparty: el => { cur().players.find(x => x.id === el.dataset.id).party = el.value.trim(); render(); },
   psel: el => { el.checked ? sel.add(el.dataset.id) : sel.delete(el.dataset.id); render(); },
   assign: el => { const p = cur().players.find(x => x.id === el.dataset.id); p.teamId = el.value || null; render(); },
+  apfield: el => { const a = ap(cur()); const k = el.dataset.k; a[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; save(); render(); setTimeout(apTick, 300); },
   tcaptain: el => { cur().teams[+el.dataset.i].captain = el.value || ''; render(); },
   dauto: el => { S.dAuto = el.checked; save(); },
   tlogo: el => { cur().teams[+el.dataset.i].logo = el.value.trim(); render(); },

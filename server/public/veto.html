@@ -27,6 +27,12 @@ main{max-width:1250px;margin:auto;padding:20px}
 .sides{display:flex;gap:12px;flex-wrap:wrap}.sbtn{padding:16px 34px;font-size:20px;font-weight:900;letter-spacing:3px;text-transform:uppercase;border-radius:12px;border:2px solid var(--line);background:var(--panel);color:#fff;cursor:pointer}.sbtn:hover{border-color:var(--grn)}.sbtn.atk:hover{border-color:var(--red)}
 .steps{display:flex;flex-direction:column;gap:6px;max-width:700px}.st{display:flex;gap:10px;align-items:center;padding:8px 12px;background:var(--panel);border-radius:8px;border-left:4px solid var(--line)}
 .st.ban{border-color:var(--red)}.st.pick{border-color:var(--grn)}.st.decider{border-color:#6aa8ff}.st.cur{background:#2a2a1c;border-color:#f5b942}.st .k{width:62px;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:var(--mut)}.st .m{flex:1;font-weight:700}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin-bottom:18px}.panel h2{margin:0 0 6px;font-size:14px;letter-spacing:2px;text-transform:uppercase}.panel p{margin:4px 0 12px;color:var(--mut)}
+.pcode{font-family:ui-monospace,Consolas,monospace;font-size:40px;font-weight:900;letter-spacing:8px;color:var(--grn);margin:4px 0 8px;user-select:all}
+.fr{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.fr input{background:#0f1923;border:1px solid var(--line);color:#fff;border-radius:10px;padding:12px 14px;font:inherit;font-size:18px}
+.fr .sc{width:84px;text-align:center;font-size:26px;font-weight:900}.fr .cd{width:220px;font-family:ui-monospace,monospace;letter-spacing:4px;text-transform:uppercase}
+.go{background:var(--red);border:0;color:#fff;border-radius:10px;padding:13px 22px;font:inherit;font-weight:800;cursor:pointer}.go:hover{background:#ff5d6a}
+.ok2{color:var(--grn);font-weight:700}.warn{color:#f5b942;font-weight:700}
 h3{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--mut);margin:22px 0 10px}
 .err{color:var(--red);font-weight:700}.empty{text-align:center;padding:80px 20px;color:var(--mut)}
 @media(max-width:640px){.vs{grid-template-columns:1fr}.mid{order:-1}.tm{font-size:20px}.grid{grid-template-columns:repeat(2,1fr)}.vc{height:210px}}
@@ -45,8 +51,25 @@ async function load(){try{
   const [v,st]=await Promise.all([fetch(`/api/veto/${encodeURIComponent(MID)}?k=${encodeURIComponent(K)}`).then(r=>r.ok?r.json():Promise.reject(r)),fetch('/api/state').then(r=>r.json())]);
   V=v;T=st.tournaments.find(t=>t.matches.some(m=>m.id===MID));M=T&&T.matches.find(m=>m.id===MID);
 }catch(e){V=null}
-  const sig=JSON.stringify([V,M&&[M.a,M.b],T&&T.teams]);if(sig===LAST)return;LAST=sig;render()}
-async function act(body){if(busy)return;busy=true;try{const r=await fetch('/api/veto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mid:MID,k:K,...body})});const j=await r.json();if(!r.ok)toast(j.error||'Error',true);else toast('Done');}finally{busy=false;load()}}
+  const sig=JSON.stringify([V,M&&[M.a,M.b],T&&T.teams]);if(sig===LAST)return;LAST=sig;const keep={pc:($('#pc')||{}).value,sa:($('#sa')||{}).value,sb:($('#sb')||{}).value,f:document.activeElement&&document.activeElement.id};render();for(const k of ['pc','sa','sb']){const el=$('#'+k);if(el&&keep[k]&&!el.value)el.value=keep[k]}if(keep.f&&$('#'+keep.f))$('#'+keep.f).focus()}
+async function act(body){if(busy)return;busy=true;const to=body._to?'/'+body._to:'';delete body._to;try{const r=await fetch('/api/veto'+to,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mid:MID,k:K,...body})});const j=await r.json();if(!r.ok)toast(j.error||'Error',true);else toast('Done');}finally{busy=false;load()}}
+function after(tu,side){
+  if(!tu.done)return '';
+  const res=V.result,who=k=>E(nm(k));
+  let h='';
+  if(res)h+=`<div class="panel" style="border-color:#ffd75a66"><h2>Result confirmed ✓</h2><div style="font-size:34px;font-weight:900">${who('a')} ${res.sa} – ${res.sb} ${who('b')}</div><p style="margin:6px 0 0">Both captains reported the same score. The bracket has been updated.</p></div>`;
+  if(side){
+    h+=`<div class="panel"><h2>1 · Party code</h2>${V.code?`<div class="pcode">${E(V.code)}</div><p>Join this lobby in Valorant. The other captain has been sent the code.</p>`:`<p><b>${who('a')}</b> hosts the lobby by default. Create the party in Valorant, invite the other captain, then paste the party code here. The other captain gets it instantly.</p><div class="fr"><input class="cd" id="pc" maxlength="20" placeholder="PARTY CODE"><button class="go" id="spc">Share code</button></div>`}</div>`;
+    if(!res){
+      const m=V.my,rep=V.reported,other=side==='a'?'b':'a';
+      h+=`<div class="panel"><h2>2 · Report the result</h2><p>Both captains enter the final score. When they match, the bracket updates automatically.</p>
+        ${V.dispute?`<p class="warn">⚠ The two reports don't match. Check the score and submit again — the organiser has been flagged.</p>`:''}
+        <div class="fr"><span style="font-weight:800">${who('a')}</span><input class="sc" id="sa" type="number" min="0" value="${m?m.sa:''}"><b>–</b><input class="sc" id="sb" type="number" min="0" value="${m?m.sb:''}"><span style="font-weight:800">${who('b')}</span><button class="go" id="srep">${m?'Update report':'Submit result'}</button></div>
+        <p style="margin:10px 0 0">${m?`<span class="ok2">You reported ${m.sa}–${m.sb}.</span> ${rep[other]?'The other captain has reported too.':'Waiting for the other captain…'}`:(rep[other]?'The other captain has already reported.':'')}</p></div>`;
+    }
+  }
+  return h;
+}
 function render(){const app=$('#app');
   if(!V||!M){app.innerHTML='<div class="empty"><h2>Veto not found</h2>This link may be wrong, or the organiser has not opened the veto yet.</div>';return}
   document.title=`Map veto · ${nm('a')} vs ${nm('b')}`;
@@ -63,8 +86,11 @@ function render(){const app=$('#app');
     return `<button class="vc ${cls} ${can?'can':''}" style="--g:${VT.mapBg(n,'tall')};--c:${s&&s.team==='b'?cb:ca}" ${can?`data-map="${E(n)}" data-need="${tu.need}"`:'disabled'}><div class="tag">${tag}</div><div class="n">${E(n)}</div><div class="by">${E(by)}</div></button>`}).join('');
   app.innerHTML=`<div class="top"><img src="/icon.png" alt=""><b>MAP VETO</b><span style="color:var(--mut)">${E(T.name)} · BO${M.r===Math.max(...T.matches.map(m=>m.r))?T.finalsBo:T.bo}</span><a href="/">Tournament page →</a></div>
    <div class="vs" style="--a:${ca};--b:${cb}"><div class="tm a ${!tu.done&&tu.who==='a'?'turn':''}">${lg('a')}${E(nm('a'))}${side==='a'?'<span class="you">YOU</span>':''}</div><div class="mid">${side?'Captain view':'Spectating'}</div><div class="tm b r ${!tu.done&&tu.who==='b'?'turn':''}">${side==='b'?'<span class="you">YOU</span>':''}${E(nm('b'))}${lg('b')}</div></div>
-   ${b}<div class="grid">${cards}</div><h3>Order</h3><div class="steps">${V.steps.map((s,i)=>`<div class="st ${s.act} ${(!tu.done&&tu.i===i)?'cur':''}"><span class="k">${s.act}</span><span class="m">${s.map?E(s.map):'—'}</span><span class="mut">${s.team?E(nm(s.team)):s.act==='decider'?'remaining map':''}</span></div>`).join('')}</div>`;}
-document.addEventListener('click',e=>{const sb=e.target.closest('[data-side]');if(sb){act({type:'side',side:sb.dataset.side});return}
+   ${b}${after(tu,side)}<div class="grid">${cards}</div><h3>Order</h3><div class="steps">${V.steps.map((s,i)=>`<div class="st ${s.act} ${(!tu.done&&tu.i===i)?'cur':''}"><span class="k">${s.act}</span><span class="m">${s.map?E(s.map):'—'}</span><span class="mut">${s.team?E(nm(s.team)):s.act==='decider'?'remaining map':''}</span></div>`).join('')}</div>`;}
+document.addEventListener('click',async e=>{
+  if(e.target.id==='spc'){const code=($('#pc').value||'').trim();if(code)act({_to:'code',code});return}
+  if(e.target.id==='srep'){act({_to:'report',sa:$('#sa').value,sb:$('#sb').value});return}
+const sb=e.target.closest('[data-side]');if(sb){act({type:'side',side:sb.dataset.side});return}
   const mc=e.target.closest('[data-map]');if(mc){const n=mc.dataset.map,w=mc.dataset.need;if(confirm(`${w==='pick'?'Pick':'Ban'} ${n}? This can't be undone.`))act({type:w,map:n})}});
 VT.loadMapArt().finally(load);new EventSource('/api/events').addEventListener('update',load);setInterval(load,4000);
 </script></body></html>

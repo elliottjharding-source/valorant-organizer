@@ -136,6 +136,16 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
 Captains have been sent their private links. Watch it live:`, components: [linkRow([['Watch the veto', pubUrl]])], allowed_mentions: { parse: [] } });
     out.channel = ch; return out;
   }
+  async function announceCode(e) {
+    if (!enabled()) return;
+    const f = findMatch(e.mid); if (!f) return; const { t, m } = f;
+    for (const team of [m.a, m.b]) {
+      const cap = captainOf(t, team); if (!cap || !cap.p) continue;
+      const opp = tname(t, team === m.a ? m.b : m.a);
+      try { await dm(cap.p.discordId, `🎮 **Party code for ${tname(t, m.a)} vs ${tname(t, m.b)}**\n\`${e.code}\`\nJoin the lobby and play. When it's over, both captains report the score on your veto page.`, undefined); } catch {}
+    }
+  }
+  async function announceText(text) { const ch = await announceChannelId(); await bot('POST', `/channels/${ch}/messages`, { content: String(text).slice(0, 1900), allowed_mentions: { parse: [] } }); }
   async function announceDone(e) {
     if (!enabled()) return;
     try {
@@ -225,6 +235,7 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
       try {
         if (p === '/api/admin/discord/commands' && req.method === 'POST') { await bot('PUT', `/applications/${c.clientId}/guilds/${c.guildId}/commands`, COMMANDS); return h.json(200, { ok: true }), true; }
         if (p === '/api/admin/discord/invite' && req.method === 'POST') return h.json(200, { invite: await makeInvite() }), true;
+        if (p === '/api/admin/discord/announce' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 4e3)); await announceText(b.text || ''); return h.json(200, { ok: true }), true; }
         if (p === '/api/admin/discord/veto-notify' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e4)); return h.json(200, await vetoNotify(String(b.mid || ''), base(req))), true; }
         if (p === '/api/admin/discord/teams' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e4)); return h.json(200, { results: await teamsSetup(String(b.tid || '')) }), true; }
       } catch (e) { return h.json(502, { error: e.message }), true; }
@@ -232,6 +243,6 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
     }
     return false;
   }
-  return { handle, verifiedUser, enabled, announceDone, inviteUrl: () => store.invite || '' };
+  return { handle, verifiedUser, enabled, announceDone, announceCode, inviteUrl: () => store.invite || '' };
 }
 module.exports = { createDiscord };

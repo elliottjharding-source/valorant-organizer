@@ -42,3 +42,7 @@ Match modal → **Open team veto page**. Each captain gets a private link (`/vet
 
 ### Discord + map veto
 Teams tab → set each team's **Captain** (a Discord-verified player). Match → *Open team veto page* → **Send to Discord**: captains get their private link by DM (with buttons), the public link is posted in your server channel (`DISCORD_ANNOUNCE_CHANNEL_ID`, else the invite channel, else the first text channel), and the final maps/sides are posted when the veto completes. Captains with closed DMs are reported so you can send their link by hand. Tick the Discord tab option to do this automatically on open.
+
+## Autopilot
+Organizer panel → **Autopilot** → turn on. It runs the whole event: accepts signups, makes teams at a time or when full, picks captains, generates the bracket (seeded by average rank), schedules matches, opens each captain map veto before its match, DMs/announces on Discord, goes live (and starts OBS) when the captains share the party code, accepts the result when both captains report the same score, announces winners and the champion. Score disagreements and unreachable captains show up under "Needs you".
+It runs while the organizer panel is open (e.g. on the stream PC), checking every 10 seconds. Not automatable: creating the Valorant lobby (captain pastes the party code), the in-game observer, player K/D/A stats, per-round live score.

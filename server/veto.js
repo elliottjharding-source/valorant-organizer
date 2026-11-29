@@ -22,7 +22,7 @@ function autoDecider(v) {
   v.steps[i].map = left[0]; v.steps[i].sideTeam = lastBan ? other(lastBan.team) : 'b';
 }
 
-function createVeto({ dataDir, getDb, persist, broadcast, onDone }) {
+function createVeto({ dataDir, getDb, persist, broadcast, onDone, onCode }) {
   const FILE = path.join(dataDir, 'vetos.json');
   let store = {};
   try { store = JSON.parse(fs.readFileSync(FILE, 'utf8')) || {}; } catch {}
@@ -42,7 +42,31 @@ function createVeto({ dataDir, getDb, persist, broadcast, onDone }) {
     if (mm && req.method === 'GET') {
       const e = store[mm[1]]; const k = new URL(req.url, 'http://x').searchParams.get('k');
       if (!e) return h.json(404, { error: 'No captain veto for this match.' }), true;
-      return h.json(200, { side: sideOf(e, k), pool: e.pool, steps: pub(e).steps, turn: turn(e) }), true;
+      const sd = sideOf(e, k), rp = e.reports || {};
+      return h.json(200, { side: sd, pool: e.pool, steps: pub(e).steps, turn: turn(e), code: sd ? e.code || '' : '', hasCode: !!e.code,
+        my: sd && rp[sd] ? { sa: rp[sd].sa, sb: rp[sd].sb } : null, reported: { a: !!rp.a, b: !!rp.b }, result: e.result || null, dispute: !!e.dispute }), true;
+    }
+    if ((p === '/api/veto/code' || p === '/api/veto/report') && req.method === 'POST') {
+      if (h.over('veto2', h.ip, 60, 600e3)) return h.json(429, { error: 'Slow down.' }), true;
+      const b = JSON.parse(await h.readBody(req, 2e3)), e = store[str(b.mid, 20)];
+      if (!e) return h.json(404, { error: 'No captain veto for this match.' }), true;
+      const side = sideOf(e, b.k); if (!side) return h.json(403, { error: 'This link is view-only.' }), true;
+      if (!turn(e).done) return h.json(400, { error: 'Finish the map veto first.' }), true;
+      if (p === '/api/veto/code') {
+        const code = str(b.code, 20).trim();
+        if (!/^[A-Za-z0-9-]{3,20}$/.test(code)) return h.json(400, { error: 'Enter the party code exactly as shown in Valorant.' }), true;
+        e.code = code; e.codeBy = side; e.at = Date.now(); save(); broadcast();
+        if (onCode) { try { onCode(e); } catch {} }
+        return h.json(200, { ok: true }), true;
+      }
+      if (e.result) return h.json(400, { error: 'The result is already confirmed. Ask the organiser to change it.' }), true;
+      const sa = parseInt(b.sa, 10), sb = parseInt(b.sb, 10);
+      if (!(sa >= 0 && sa <= 99 && sb >= 0 && sb <= 99) || sa === sb) return h.json(400, { error: 'Enter two different scores (no ties).' }), true;
+      e.reports = e.reports || {}; e.reports[side] = { sa, sb, at: Date.now() };
+      const ra = e.reports.a, rb = e.reports.b;
+      if (ra && rb) { if (ra.sa === rb.sa && ra.sb === rb.sb) { e.result = { sa, sb, at: Date.now() }; e.dispute = false; } else { e.dispute = true; e.result = null; } }
+      e.at = Date.now(); save(); broadcast();
+      return h.json(200, { ok: true, matched: !!e.result, dispute: !!e.dispute }), true;
     }
     if (p === '/api/veto' && req.method === 'POST') {
       if (h.over('veto', h.ip, 120, 600e3)) return h.json(429, { error: 'Slow down.' }), true;
@@ -77,11 +101,12 @@ function createVeto({ dataDir, getDb, persist, broadcast, onDone }) {
           const pool = (Array.isArray(b.pool) ? b.pool : []).slice(0, 20).map(x => str(x, 30)).filter(Boolean);
           const steps = (Array.isArray(b.steps) ? b.steps : []).slice(0, 20).map(s => ({ act: ['ban', 'pick', 'decider'].includes(s.act) ? s.act : 'ban', team: s.team === 'a' || s.team === 'b' ? s.team : null, map: null, sideTeam: s.act === 'pick' ? other(s.team) : null, side: null }));
           if (pool.length < 3 || !steps.length) return h.json(400, { error: 'Need at least 3 maps.' }), true;
-          store[mid] = { mid, tid: str(b.tid, 20), pool, steps, tokA: crypto.randomBytes(12).toString('base64url'), tokB: crypto.randomBytes(12).toString('base64url'), at: Date.now() };
+          store[mid] = { mid, tid: str(b.tid, 20), pool, steps, tokA: crypto.randomBytes(12).toString('base64url'), tokB: crypto.randomBytes(12).toString('base64url'), code: '', reports: {}, result: null, dispute: false, at: Date.now() };
           autoDecider(store[mid]); save(); publish(mid);
         }
         return h.json(200, store[mid]), true;
       }
+      if (p === '/api/admin/veto/clear-report' && req.method === 'POST') { const e = store[mid]; if (e) { e.reports = {}; e.result = null; e.dispute = false; save(); broadcast(); } return h.json(200, { ok: true }), true; }
       if (p === '/api/admin/veto/reset' && req.method === 'POST') {
         delete store[mid]; save();
         const db = getDb(); for (const t of db.tournaments) for (const m of t.matches) if (m.id === mid) { m.veto = null; delete m.teamVeto; }

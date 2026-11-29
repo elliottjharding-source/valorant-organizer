@@ -79,7 +79,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
   const pub = path.join(__dirname, 'public');
   let veto = null;
   const discord = createDiscord({ dataDir, adminFile: ADMIN_FILE, secret: crypto.createHash('sha256').update('discord:' + key).digest('hex'), vetoEntry: mid => veto && veto.get(mid) });
-  veto = createVeto({ dataDir, getDb: () => db, persist: () => persist(), broadcast: () => broadcast(), onDone: e => discord.announceDone(e) });
+  veto = createVeto({ dataDir, getDb: () => db, persist: () => persist(), broadcast: () => broadcast(), onDone: e => discord.announceDone(e), onCode: e => discord.announceCode(e) });
 
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x'), p = u.pathname;
