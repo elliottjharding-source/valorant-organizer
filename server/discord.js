@@ -13,7 +13,7 @@ const cfg = () => ({
   inviteChannel: E.DISCORD_INVITE_CHANNEL_ID || '', announceChannel: E.DISCORD_ANNOUNCE_CHANNEL_ID || '', publicUrl: (E.PUBLIC_URL || '').replace(/\/+$/, '')
 });
 const enabled = () => { const c = cfg(); return !!(c.clientId && c.clientSecret && c.botToken && c.guildId); };
-const BOT_PERMS = String(1 + 16 + 1024 + 2048 + 1048576 + 268435456); // invite, manage channels, view, send, connect, manage roles
+const BOT_PERMS = String(1 + 16 + 32 + 1024 + 2048 + 8192 + 65536 + 1048576 + 268435456); // invite, manage channels, view, send, connect, manage roles
 
 function request(method, url, { body, headers = {}, form } = {}) {
   return new Promise((resolve, reject) => {
@@ -39,8 +39,9 @@ async function bot(method, p, body) {
 
 function createDiscord({ dataDir, adminFile, secret, vetoEntry }) {
   const FILE = path.join(dataDir, 'discord.json');
-  let store = { invite: '', teams: {} };
+  let store = { invite: '', teams: {}, setup: null, templateUrl: '' };
   try { store = Object.assign(store, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch {}
+  const eff = () => { const c = cfg(), st = store.setup || {}; return { ...c, verifiedRole: c.verifiedRole || st.verified || '', announceChannel: c.announceChannel || (st.channels && st.channels.announcements) || '', inviteChannel: c.inviteChannel || (st.channels && st.channels['how-to-join']) || '' }; };
   const save = () => { fs.writeFileSync(FILE + '.tmp', JSON.stringify(store)); fs.renameSync(FILE + '.tmp', FILE); };
   const hmac = s => crypto.createHmac('sha256', secret).update(s).digest('base64url');
   const sign = obj => { const v = Buffer.from(JSON.stringify(obj)).toString('base64url'); return v + '.' + hmac(v); };
@@ -48,19 +49,19 @@ function createDiscord({ dataDir, adminFile, secret, vetoEntry }) {
     if (s.length !== want.length || !crypto.timingSafeEqual(Buffer.from(s), Buffer.from(want))) return null;
     try { const o = JSON.parse(Buffer.from(v, 'base64url').toString()); return o.exp > Date.now() ? o : null; } catch { return null; } };
   const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(c => c.trim().split('=')).filter(x => x[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
-  const base = req => cfg().publicUrl || `${(req.headers['x-forwarded-proto'] || '').split(',')[0] || (/^(localhost|127\.)/.test(req.headers.host || '') ? 'http' : 'https')}://${req.headers.host}`;
+  const base = req => eff().publicUrl || `${(req.headers['x-forwarded-proto'] || '').split(',')[0] || (/^(localhost|127\.)/.test(req.headers.host || '') ? 'http' : 'https')}://${req.headers.host}`;
   const secure = req => base(req).startsWith('https') ? '; Secure' : '';
   const verifiedUser = req => unsign(cookies(req).dv);
   const organizer = () => { try { return JSON.parse(fs.readFileSync(adminFile, 'utf8')) || { list: [] }; } catch { return { list: [] }; } };
 
   async function addToGuild(user, accessToken) {
-    const c = cfg();
+    const c = eff();
     const r = await request('PUT', `${API}/guilds/${c.guildId}/members/${user.id}`, { body: { access_token: accessToken, ...(c.verifiedRole ? { roles: [c.verifiedRole] } : {}) }, headers: { Authorization: 'Bot ' + c.botToken } });
     if (r.status >= 400) throw new Error('Could not add you to the Discord server (' + r.status + ').');
     if (r.status === 204 && c.verifiedRole) await bot('PUT', `/guilds/${c.guildId}/members/${user.id}/roles/${c.verifiedRole}`).catch(() => {});
   }
   async function makeInvite() {
-    const c = cfg(); let ch = c.inviteChannel;
+    const c = eff(); let ch = c.inviteChannel;
     if (!ch) { const chans = await bot('GET', `/guilds/${c.guildId}/channels`); const t = (chans || []).filter(x => x.type === 0).sort((a, b) => a.position - b.position)[0]; if (!t) throw new Error('No text channel to create an invite for.'); ch = t.id; }
     const inv = await bot('POST', `/channels/${ch}/invites`, { max_age: 0, max_uses: 0, unique: false });
     store.invite = 'https://discord.gg/' + inv.code; save(); return store.invite;
@@ -86,15 +87,15 @@ function createDiscord({ dataDir, adminFile, secret, vetoEntry }) {
     return s;
   }
   function verifyInteraction(req, raw) {
-    const sig = req.headers['x-signature-ed25519'], ts = req.headers['x-signature-timestamp'], pk = cfg().publicKey;
+    const sig = req.headers['x-signature-ed25519'], ts = req.headers['x-signature-timestamp'], pk = eff().publicKey;
     if (!sig || !ts || !/^[0-9a-f]{64}$/i.test(pk)) return false;
     try { const key = crypto.createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(pk, 'hex')]), format: 'der', type: 'spki' });
       return crypto.verify(null, Buffer.from(ts + raw), key, Buffer.from(sig, 'hex')); } catch { return false; }
   }
   // ---- map-veto messages ----
-  const publicBase = () => cfg().publicUrl || E.PUBLIC_URL || '';
+  const publicBase = () => eff().publicUrl || E.PUBLIC_URL || '';
   async function announceChannelId() {
-    const c = cfg(); if (c.announceChannel) return c.announceChannel; if (c.inviteChannel) return c.inviteChannel;
+    const c = eff(); if (c.announceChannel) return c.announceChannel; if (c.inviteChannel) return c.inviteChannel;
     const chans = await bot('GET', `/guilds/${c.guildId}/channels`); const t = (chans || []).filter(x => x.type === 0).sort((a, b) => a.position - b.position)[0];
     if (!t) throw new Error('No text channel to post in.'); return t.id;
   }
@@ -159,8 +160,76 @@ Bans: ${bans.join(', ')}${m.code ? `
 Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
     } catch {}
   }
+  // ---- one-click server layout + shareable template ----
+  const P = { view: 1024, send: 2048, history: 65536, connect: 1048576, speak: 2097152, manageMsg: 8192, manageCh: 16 };
+  async function buildServer({ gate, site }) {
+    const c = eff(), g = c.guildId, st = store.setup = store.setup || { roles: {}, channels: {}, categories: {} }, made = [], reused = [];
+    const roles = await bot('GET', `/guilds/${g}/roles`), chans = await bot('GET', `/guilds/${g}/channels`);
+    const role = async (key, name, color, perms, hoist) => {
+      let r = (roles || []).find(x => x.id === st.roles[key]) || (roles || []).find(x => x.name === name);
+      if (r) { st.roles[key] = r.id; reused.push('role ' + name); return r.id; }
+      r = await bot('POST', `/guilds/${g}/roles`, { name, color, hoist: !!hoist, mentionable: true, permissions: String(perms || 0) });
+      roles.push(r); st.roles[key] = r.id; made.push('role ' + name); return r.id;
+    };
+    const everyone = g, me = c.clientId;
+    const organizer = await role('organizer', 'Organizer', 0xff4655, P.manageMsg | P.manageCh, true);
+    const caster = await role('caster', 'Caster', 0x2fd0c8, 0, true);
+    const captain = await role('captain', 'Captain', 0xf5b942, 0, true);
+    const verified = await role('verified', 'Verified', 0x3ddc97, 0, false);
+    const botAllow = { id: me, type: 1, allow: String(P.view | P.send | P.history | P.manageMsg) };
+    const staffAllow = { id: organizer, type: 0, allow: String(P.view | P.send | P.history | P.manageMsg) };
+    const hide = (...ids) => [{ id: everyone, type: 0, deny: String(P.view) }, ...ids.map(id => ({ id, type: 0, allow: String(P.view | P.send | P.history) }))];
+    const cat = async (key, name, ow) => {
+      let ch = (chans || []).find(x => x.id === st.categories[key]) || (chans || []).find(x => x.type === 4 && x.name.toLowerCase() === name.toLowerCase());
+      if (ch) { st.categories[key] = ch.id; reused.push('category ' + name); return ch.id; }
+      ch = await bot('POST', `/guilds/${g}/channels`, { name, type: 4, permission_overwrites: ow || [] }); chans.push(ch); st.categories[key] = ch.id; made.push('category ' + name); return ch.id;
+    };
+    const chan = async (key, name, type, parent, extra = {}) => {
+      let ch = (chans || []).find(x => x.id === st.channels[key]) || (chans || []).find(x => x.type === type && x.name === name && x.parent_id === parent);
+      if (ch) { st.channels[key] = ch.id; reused.push('#' + name); return ch.id; }
+      ch = await bot('POST', `/guilds/${g}/channels`, { name, type, parent_id: parent, ...extra }); chans.push(ch); st.channels[key] = ch.id; made.push((type === 2 ? '🔊 ' : '#') + name); return ch.id;
+    };
+    const readOnly = [{ id: everyone, type: 0, deny: String(P.send) }, { id: organizer, type: 0, allow: String(P.send) }, botAllow];
+    const gated = gate ? [{ id: everyone, type: 0, deny: String(P.view) }, { id: verified, type: 0, allow: String(P.view | P.send | P.history) }, { id: organizer, type: 0, allow: String(P.view | P.send | P.history) }, botAllow] : [];
+    const gatedRO = gate ? [{ id: everyone, type: 0, deny: String(P.view | P.send) }, { id: verified, type: 0, allow: String(P.view | P.history) }, { id: organizer, type: 0, allow: String(P.view | P.send | P.history) }, botAllow] : readOnly;
+    const info = await cat('info', '📌 INFO'), tour = await cat('tournament', '🏆 TOURNAMENT', gatedRO), comm = await cat('community', '💬 COMMUNITY', gated), voice = await cat('voice', '🔊 VOICE', gated), staff = await cat('staff', '🔒 STAFF', hide(organizer, me));
+    const rules = await chan('rules', 'welcome-and-rules', 0, info, { topic: 'Read this first.', permission_overwrites: readOnly });
+    const ann = await chan('announcements', 'announcements', 0, info, { topic: 'Teams, brackets and results appear here automatically.', permission_overwrites: readOnly });
+    const how = await chan('how-to-join', 'how-to-join', 0, info, { topic: 'How to sign up and verify.', permission_overwrites: readOnly });
+    await chan('match-links', 'match-links', 0, tour, { topic: 'Live links to every match and map veto.', permission_overwrites: gate ? gatedRO : readOnly });
+    await chan('results', 'results', 0, tour, { topic: 'Final scores.', permission_overwrites: gate ? gatedRO : readOnly });
+    await chan('general', 'general', 0, comm, { topic: 'Chat.' });
+    await chan('find-a-team', 'find-a-team', 0, comm, { topic: 'Looking for a duo, trio or full team? Post here.' });
+    await chan('support', 'support', 0, comm, { topic: 'Questions for the organisers.' });
+    await chan('lobby', 'Lobby', 2, voice); await chan('watch', 'Watch party', 2, voice);
+    await chan('staff-chat', 'staff', 0, staff); await chan('disputes', 'disputes', 0, staff, { topic: 'Score disputes and escalations.' });
+    st.builtAt = Date.now(); save();
+    // welcome posts (only the first time)
+    if (made.some(m => m === '#welcome-and-rules')) {
+      const verifyUrl = site + '/auth/discord';
+      await bot('POST', `/channels/${rules}/messages`, { content: `# Welcome 👋
+**Rules**
+1. Be respectful — no harassment, hate or cheating.
+2. Use your real Riot ID on signups.
+3. Captains: report scores honestly; both captains must agree.
+4. Organisers have the final say on disputes.
+5. Have fun — GG.` });
+      await bot('POST', `/channels/${how}/messages`, { content: `# How to join
+1. **Verify with Discord** on the tournament site (it also adds you here).
+2. Fill in your Riot ID, rank and role. Playing with friends? Use the same *party name*.
+3. Wait for teams — you'll get your team role and private channels.
+4. Captains get a DM with the map-veto link before each match.`, components: [linkRow([['Verify & sign up', site + '/'], ['Verify with Discord', verifyUrl]])] });
+    }
+    return { made, reused, verifiedRole: verified, announce: ann };
+  }
+  async function makeTemplate() {
+    const g = eff().guildId; let tpl;
+    try { tpl = await bot('POST', `/guilds/${g}/templates`, { name: 'Valorant Tournament', description: 'Channels, roles and rules for a Valorant tournament server.' }); }
+    catch (e) { const list = await bot('GET', `/guilds/${g}/templates`).catch(() => null); if (list && list[0]) { tpl = await bot('PUT', `/guilds/${g}/templates/${list[0].code}`).catch(() => list[0]); } else throw e; }
+    store.templateUrl = 'https://discord.new/' + tpl.code; save(); return store.templateUrl;
+  }
   async function teamsSetup(tid) {
-    const c = cfg(), t = (organizer().list || []).find(x => x.id === tid); if (!t) throw new Error('Tournament not found — save it first.');
+    const c = eff(), t = (organizer().list || []).find(x => x.id === tid); if (!t) throw new Error('Tournament not found — save it first.');
     const st = store.teams[tid] = store.teams[tid] || { category: '', teams: {} }, out = [];
     if (!st.category) { const cat = await bot('POST', `/guilds/${c.guildId}/channels`, { name: t.name.slice(0, 90), type: 4 }); st.category = cat.id; save(); }
     for (const tm of t.teams || []) {
@@ -186,7 +255,7 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
 
   // returns true when the request was handled
   async function handle(req, res, p, h) {
-    const c = cfg();
+    const c = eff();
     if (p === '/api/discord/status') { const u = verifiedUser(req); return h.json(200, { enabled: enabled(), invite: store.invite || '', user: u ? { id: u.id, name: u.name } : null }), true; }
     if (p === '/api/discord/logout' && req.method === 'POST') { res.setHeader('Set-Cookie', `dv=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure(req)}`); return h.json(200, { ok: true }), true; }
     if (p === '/auth/discord') {
@@ -227,7 +296,7 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
     if (p.startsWith('/api/admin/discord/')) {
       if (!h.admin()) return true;
       const site = base(req);
-      if (p === '/api/admin/discord/config') return h.json(200, { enabled: enabled(), invite: store.invite || '',
+      if (p === '/api/admin/discord/config') return h.json(200, { enabled: enabled(), invite: store.invite || '', templateUrl: store.templateUrl || '', built: !!(store.setup && store.setup.builtAt),
         set: { DISCORD_CLIENT_ID: !!c.clientId, DISCORD_CLIENT_SECRET: !!c.clientSecret, DISCORD_BOT_TOKEN: !!c.botToken, DISCORD_PUBLIC_KEY: !!c.publicKey, DISCORD_GUILD_ID: !!c.guildId, DISCORD_VERIFIED_ROLE_ID: !!c.verifiedRole, DISCORD_INVITE_CHANNEL_ID: !!c.inviteChannel, DISCORD_ANNOUNCE_CHANNEL_ID: !!c.announceChannel },
         redirectUrl: site + '/auth/discord/callback', interactionsUrl: site + '/api/discord/interactions',
         botInviteUrl: c.clientId ? `https://discord.com/oauth2/authorize?client_id=${c.clientId}&scope=bot%20applications.commands&permissions=${BOT_PERMS}` + (c.guildId ? `&guild_id=${c.guildId}` : '') : '' }), true;
@@ -235,6 +304,8 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
       try {
         if (p === '/api/admin/discord/commands' && req.method === 'POST') { await bot('PUT', `/applications/${c.clientId}/guilds/${c.guildId}/commands`, COMMANDS); return h.json(200, { ok: true }), true; }
         if (p === '/api/admin/discord/invite' && req.method === 'POST') return h.json(200, { invite: await makeInvite() }), true;
+        if (p === '/api/admin/discord/build' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 2e3)); return h.json(200, await buildServer({ gate: !!b.gate, site })), true; }
+        if (p === '/api/admin/discord/template' && req.method === 'POST') return h.json(200, { url: await makeTemplate() }), true;
         if (p === '/api/admin/discord/announce' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 4e3)); await announceText(b.text || ''); return h.json(200, { ok: true }), true; }
         if (p === '/api/admin/discord/veto-notify' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e4)); return h.json(200, await vetoNotify(String(b.mid || ''), base(req))), true; }
         if (p === '/api/admin/discord/teams' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e4)); return h.json(200, { results: await teamsSetup(String(b.tid || '')) }), true; }
