@@ -5,6 +5,8 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 
 const str = (v, n) => String(v ?? '').slice(0, n);
 const num = v => (v === '' || v == null || isNaN(+v) ? '' : +v);
+const RANKS = ['Unranked', 'Iron', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Ascendant', 'Immortal', 'Radiant'], ROLES = ['Flex', 'Duelist', 'Initiator', 'Controller', 'Sentinel'];
+const RIOT_ID = /^.{1,32}#[A-Za-z0-9]{2,8}$/;
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
@@ -19,12 +21,15 @@ function sanitize(body) {
   for (const t of (Array.isArray(body.tournaments) ? body.tournaments : []).slice(0, 50)) {
     out.push({
       id: str(t.id, 20), name: str(t.name, 100), bo: +t.bo || 1, finalsBo: +t.finalsBo || 1,
-      signupsOpen: !!t.signupsOpen, maxTeams: Math.min(+t.maxTeams || 16, 256), description: str(t.description, 4000), startDate: str(t.startDate, 40),
+      signupsOpen: !!t.signupsOpen, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
+      players: (t.players || []).slice(0, 1000).map(x => ({ id: str(x.id, 20), riotId: str(x.riotId, 40), rank: RANKS.includes(x.rank) ? x.rank : 'Unranked', role: ROLES.includes(x.role) ? x.role : 'Flex', agent: str(x.agent, 20), teamId: x.teamId ? str(x.teamId, 20) : null })), description: str(t.description, 4000), startDate: str(t.startDate, 40),
       teams: (t.teams || []).slice(0, 256).map(x => ({ id: str(x.id, 20), name: str(x.name, 60), players: str(x.players, 600) })),
       matches: (t.matches || []).slice(0, 600).map(m => ({
         id: str(m.id, 20), r: +m.r || 0, i: +m.i || 0, a: m.a ? str(m.a, 20) : null, b: m.b ? str(m.b, 20) : null,
         sa: num(m.sa), sb: num(m.sb), winner: m.winner ? str(m.winner, 20) : null, bye: !!m.bye, live: !!m.live, time: str(m.time, 30),
         code: t.publicCodes ? str(m.code, 40) : '',
+        cur: m.cur && typeof m.cur === 'object' ? { map: str(m.cur.map, 30), ra: num(m.cur.ra), rb: num(m.cur.rb) } : null,
+        stats: Object.fromEntries(Object.entries(m.stats && typeof m.stats === 'object' ? m.stats : {}).slice(0, 30).map(([k, v]) => [str(k, 20), { agent: str(v && v.agent, 20), k: num(v && v.k), d: num(v && v.d), a: num(v && v.a), acs: num(v && v.acs) }])),
         veto: m.veto && Array.isArray(m.veto.steps) ? m.veto.steps.slice(0, 20).map(s => ({ act: str(s.act, 10), team: s.team ? str(s.team, 1) : null, map: s.map ? str(s.map, 30) : null, sideTeam: s.sideTeam ? str(s.sideTeam, 1) : null, side: s.side ? str(s.side, 10) : null })) : null
       }))
     });
@@ -75,17 +80,19 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': ok\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
       if (p === '/api/state' && req.method === 'PUT') { if (!admin()) return; db.tournaments = sanitize(JSON.parse(await readBody(req, 5e6))); persist(); broadcast(); return json(200, { ok: true }); }
       if (p === '/api/signups' && req.method === 'POST') {
-        if (over('signup', ip, 8, 3600e3)) return json(429, { error: 'Too many signups, try again later.' });
+        if (over('signup', ip, 40, 3600e3)) return json(429, { error: 'Too many signups, try again later.' });
         const b = JSON.parse(await readBody(req, 10e3));
         if (b.website) return json(200, { ok: true }); // honeypot
         const t = db.tournaments.find(x => x.id === b.tid);
         if (!t || !t.signupsOpen) return json(400, { error: 'Signups are closed.' });
-        const name = str(b.team, 60).trim(), players = str(b.players, 600).trim(), contact = str(b.contact, 100).trim();
-        if (!name || !players || !contact) return json(400, { error: 'Team name, players and contact are required.' });
-        const lc = name.toLowerCase();
-        if (t.teams.some(x => x.name.toLowerCase() === lc) || db.signups.some(s => s.tid === t.id && s.team.toLowerCase() === lc)) return json(400, { error: 'That team name is taken.' });
-        if (t.teams.length + db.signups.filter(s => s.tid === t.id).length >= t.maxTeams) return json(400, { error: 'Tournament is full.' });
-        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, team: name, players, contact, at: Date.now() }); persist(); broadcast();
+        const riotId = str(b.riotId, 40).trim(), discord = str(b.discord, 60).trim(), agent = str(b.agent, 20).trim(), note = str(b.note, 200).trim();
+        const rank = RANKS.includes(b.rank) ? b.rank : 'Unranked', role = ROLES.includes(b.role) ? b.role : 'Flex';
+        if (!RIOT_ID.test(riotId)) return json(400, { error: 'Enter your Riot ID like Name#TAG.' });
+        if (!discord) return json(400, { error: 'Discord is required so the organiser can contact you.' });
+        const lc = riotId.toLowerCase();
+        if ((t.players || []).some(x => x.riotId.toLowerCase() === lc) || db.signups.some(x => x.tid === t.id && x.riotId.toLowerCase() === lc)) return json(400, { error: 'That Riot ID is already signed up.' });
+        if ((t.players || []).length + db.signups.filter(x => x.tid === t.id).length >= (t.maxPlayers || 50)) return json(400, { error: 'Signups are full.' });
+        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord, rank, role, agent, note, at: Date.now() }); persist(); broadcast();
         return json(200, { ok: true });
       }
       if (p === '/api/signups' && req.method === 'GET') { if (!admin()) return; return json(200, db.signups); }

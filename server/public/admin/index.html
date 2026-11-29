@@ -4,26 +4,33 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Organizer</title>
 <link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/vt.css">
 <link rel="stylesheet" href="style.css">
 </head><body>
-<header>
-  <div class="logo">V<span>//</span>ORGANIZER</div>
-  <a class="mut" href="/" target="_blank" style="font-size:12px">public site ↗</a>
+<div class="shell">
+<aside id="side">
+  <div class="logo"><img src="/icon.png" alt="">ORGANIZER</div>
   <select id="sel" data-change="switch"></select>
-  <button class="btn red" data-act="newT">+ New tournament</button>
-  <span id="sync" class="mut" style="font-size:12px"></span>
+  <button class="btn red wide" data-act="newT">+ New tournament</button>
   <nav id="tabs">
-    <button data-act="tab" data-tab="overview">Overview</button>
-    <button data-act="tab" data-tab="teams">Teams</button>
-    <button data-act="tab" data-tab="bracket">Bracket</button>
-    <button data-act="tab" data-tab="matches">Matches &amp; Codes</button>
-    <button data-act="tab" data-tab="maps">Map Pool</button>
-    <button data-act="tab" data-tab="settings">Settings</button>
+    <button data-act="tab" data-tab="overview"><i>◈</i>Overview</button>
+    <button data-act="tab" data-tab="players"><i>☻</i>Players</button>
+    <button data-act="tab" data-tab="teams"><i>⚑</i>Teams</button>
+    <button data-act="tab" data-tab="bracket"><i>⌗</i>Bracket</button>
+    <button data-act="tab" data-tab="matches"><i>▤</i>Matches &amp; Codes</button>
+    <button data-act="tab" data-tab="maps"><i>◉</i>Maps</button>
+    <button data-act="tab" data-tab="stats"><i>▥</i>Stats</button>
+    <button data-act="tab" data-tab="broadcast"><i>●</i>Broadcast</button>
+    <button data-act="tab" data-tab="settings"><i>⚙</i>Settings</button>
   </nav>
-</header>
+  <div class="side-foot"><span id="sync" class="mut"></span><a href="/" target="_blank">Public site ↗</a></div>
+</aside>
 <main id="main"></main>
+</div>
 <dialog id="dlg"></dialog>
 <div id="toast"></div>
+<script src="/vt.js"></script>
 <script src="desk.js"></script>
+<script src="obs.js"></script>
 <script src="app.js"></script>
 </body></html>

@@ -1,15 +1,84 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Overlay</title>
-<style>html,body{margin:0;background:transparent;font:700 28px "Segoe UI",Roboto,sans-serif;color:#fff}
-.bar{display:none;align-items:stretch;width:max-content;margin:20px;background:#0f1923ee;border-left:6px solid #ff4655;border-radius:4px;overflow:hidden}
-.bar.on{display:flex}.n{padding:10px 22px}.s{padding:10px 20px;background:#ff4655;font-size:34px;letter-spacing:3px}.r{padding:10px 18px;background:#16212b;color:#8b97a3;font-size:16px;display:flex;align-items:center;text-transform:uppercase}</style></head>
-<body><div class="bar" id="bar"><div class="r" id="r"></div><div class="n" id="a"></div><div class="s" id="s"></div><div class="n" id="b"></div></div>
+<link rel="stylesheet" href="/vt.css">
+<style>
+:root{--a:#4aa8ff;--b:#ff4655;--navy:#0b1620;--panel:#101e2bf2}
+html,body{margin:0;background:transparent;font-family:"Bahnschrift","Segoe UI",Roboto,Arial,sans-serif;color:#fff;overflow:hidden}
+.hide{display:none!important}.fade{animation:in .45s ease both}@keyframes in{from{opacity:0;translate:0 -14px}to{opacity:1;translate:0 0}}
+/* scorebug (top centre) */
+#sb{position:absolute;top:26px;left:50%;transform:translateX(-50%);display:flex;align-items:stretch;filter:drop-shadow(0 6px 14px #0009)}
+.tm{display:flex;align-items:center;gap:12px;padding:0 22px;min-width:230px;background:var(--panel);font-size:26px;font-weight:700;text-transform:uppercase;letter-spacing:2px;border-top:4px solid var(--c)}
+.tm.a{--c:var(--a);justify-content:flex-end;clip-path:polygon(0 0,100% 0,calc(100% - 16px) 100%,0 100%);padding-right:34px}
+.tm.b{--c:var(--b);clip-path:polygon(16px 0,100% 0,100% 100%,0 100%);padding-left:34px}
+.pips{display:flex;gap:5px}.pip{width:11px;height:11px;border:2px solid var(--c);transform:rotate(45deg)}.pip.on{background:var(--c)}
+.sc{width:82px;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:800;background:var(--c);color:#04121c}
+.sc.a{--c:var(--a)}.sc.b{--c:var(--b);color:#fff}
+.mid{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 18px;background:var(--navy);min-width:150px;text-align:center}
+.mid .map{font-size:20px;font-weight:800;letter-spacing:3px;text-transform:uppercase}.mid .rd{font-size:12px;color:#8fa3b5;letter-spacing:2px;text-transform:uppercase}
+.livebadge{position:absolute;top:-22px;left:50%;transform:translateX(-50%);background:var(--b);font-size:12px;font-weight:800;letter-spacing:3px;padding:2px 14px;clip-path:polygon(8px 0,calc(100% - 8px) 0,100% 100%,0 100%)}
+/* veto */
+#veto{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(1500px,92vw);filter:drop-shadow(0 10px 30px #000a)}
+.vh{display:flex;justify-content:center;align-items:center;gap:22px;font-size:34px;font-weight:800;letter-spacing:4px;text-transform:uppercase;margin-bottom:16px;text-shadow:0 2px 8px #000}.vh i{font-style:normal;color:var(--b);font-size:22px}
+.vrow{display:flex;gap:10px;justify-content:center}
+.vc{position:relative;flex:1;max-width:210px;height:430px;background:var(--g);overflow:hidden;clip-path:polygon(0 0,100% 0,100% calc(100% - 22px),calc(100% - 22px) 100%,0 100%)}
+.vc::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0000 35%,#000d)}
+.vc .vn{position:absolute;bottom:62px;left:0;right:0;text-align:center;font-size:30px;font-weight:800;letter-spacing:3px;text-transform:uppercase;text-shadow:0 2px 8px #000}
+.vc .vs{position:absolute;bottom:14px;left:0;right:0;text-align:center;font-size:13px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#cfe0ee}
+.vc .tag2{position:absolute;top:14px;left:0;right:0;text-align:center;font-size:15px;font-weight:800;letter-spacing:4px}
+.vc>div{z-index:2}.vc.ban::after{content:"";position:absolute;inset:0;backdrop-filter:grayscale(1) brightness(.45)}.vc.ban .tag2{color:#ff6070}.vc.ban .vn{text-decoration:line-through;color:#c9d3dc}
+.vc.pick{outline:3px solid var(--c);outline-offset:-3px}.vc.pick .tag2{color:var(--c)}.vc.decider{outline:3px solid #fff;outline-offset:-3px}
+.vc.avail{opacity:.85}
+/* stats */
+#stats{position:absolute;left:50%;bottom:40px;transform:translateX(-50%);display:flex;gap:16px;filter:drop-shadow(0 8px 20px #000a)}
+.sp{width:620px;background:var(--panel);border-top:4px solid var(--c)}.sp.a{--c:var(--a)}.sp.b{--c:var(--b)}
+.sp h3{margin:0;padding:10px 16px;font-size:22px;letter-spacing:3px;text-transform:uppercase;display:flex;justify-content:space-between}
+.sp table{width:100%;border-collapse:collapse;font-size:18px}.sp th{font-size:11px;color:#8fa3b5;letter-spacing:2px;text-align:right;padding:4px 10px;text-transform:uppercase}.sp th:first-child,.sp td:first-child{text-align:left;padding-left:16px}
+.sp td{text-align:right;padding:7px 10px;border-top:1px solid #ffffff12;font-variant-numeric:tabular-nums}.sp td b{font-weight:700}.sp .ag{color:#8fa3b5;font-size:13px;text-transform:uppercase;letter-spacing:1px}
+</style></head><body>
+<script src="/vt.js"></script>
+<div id="sb" class="hide"></div><div id="veto" class="hide"></div><div id="stats" class="hide"></div>
 <script>
-// OBS browser source: /overlay.html?t=<tournamentId>  (omit t for the first tournament). Shows the live match.
-const q=new URLSearchParams(location.search).get('t');
-const demo=new URLSearchParams(location.search).has('demo');if(demo)document.body.style.background='#2b3a4a';
-async function go(){if(demo){a.textContent='Alpha';b.textContent='Bravo';s.textContent='7 – 5';r.textContent='Final';bar.classList.add('on');return}try{const d=await (await fetch('/api/state')).json(),t=d.tournaments.find(x=>x.id===q)||d.tournaments[0],bar=document.getElementById('bar');
- const m=t&&t.matches.find(m=>m.live);if(!m){bar.classList.remove('on');return}
- const n=id=>(t.teams.find(x=>x.id===id)||{name:'TBD'}).name,R=Math.max(...t.matches.map(x=>x.r))+1,k=R-m.r;
- a.textContent=n(m.a);b.textContent=n(m.b);s.textContent=m.sa+' – '+m.sb;r.textContent=k===1?'Final':k===2?'Semi-final':k===3?'Quarter-final':'Round '+(m.r+1);bar.classList.add('on')}catch{}}
-go();new EventSource('/api/events').addEventListener('update',go);setInterval(go,15000);
+/* OBS browser sources:
+   /overlay.html?mode=scorebug|veto|stats  &t=<tournamentId>  &m=<matchId>  &demo=1 (preview)
+   Defaults: first tournament, the LIVE match (or the most recent match with a veto/stats). */
+const Q=new URLSearchParams(location.search),mode=Q.get('mode')||'scorebug',demo=Q.has('demo'),E=VT.E;
+if(demo){document.documentElement.style.background='#27384a';document.body.style.cssText='background:#27384a;height:100vh'}
+const DEMO={tournaments:[{id:'d',name:'Demo',bo:3,finalsBo:3,pool:['Abyss','Ascent','Bind','Haven','Lotus','Split','Sunset'],
+ teams:[{id:'a',name:'Alpha'},{id:'b',name:'Bravo'}],
+ players:['a','b'].flatMap(tm=>[1,2,3,4,5].map(i=>({id:tm+i,riotId:(tm==='a'?'Alpha':'Bravo')+i+'#EUW',teamId:tm}))),
+ matches:[{id:'m',r:1,i:0,a:'a',b:'b',sa:1,sb:0,live:true,cur:{map:'Ascent',ra:9,rb:7},
+  stats:Object.fromEntries(['a','b'].flatMap(tm=>[1,2,3,4,5].map(i=>[tm+i,{agent:['Jett','Sova','Omen','Sage','Raze'][i-1],k:20-i*2,d:8+i,a:i+3,acs:300-i*25}]))),
+  veto:{steps:[{act:'ban',team:'a',map:'Bind'},{act:'ban',team:'b',map:'Haven'},{act:'pick',team:'a',map:'Ascent',sideTeam:'b',side:'Defend'},{act:'pick',team:'b',map:'Lotus',sideTeam:'a',side:'Attack'},{act:'ban',team:'a',map:'Split'},{act:'ban',team:'b',map:'Sunset'},{act:'decider',map:'Abyss'}]}}]}]};
+const R=t=>Math.max(...t.matches.map(m=>m.r))+1;
+const rn=(t,m)=>{const n=R(t)-m.r;return n===1?'Final':n===2?'Semi-final':n===3?'Quarter-final':'Round '+(m.r+1)};
+function pick(t){ if(Q.get('m'))return t.matches.find(m=>m.id===Q.get('m'));
+  return t.matches.find(m=>m.live)||[...t.matches].reverse().find(m=>m.veto&&m.a&&m.b)||null; }
+async function go(){ try{
+  const d=demo?DEMO:await (await fetch('/api/state')).json(), t=d.tournaments.find(x=>x.id===Q.get('t'))||d.tournaments[0];
+  const sb=document.getElementById('sb'),vt=document.getElementById('veto'),st=document.getElementById('stats');
+  [sb,vt,st].forEach(x=>x.classList.add('hide'));
+  const m=t&&pick(t); if(!m)return;
+  const nm=id=>((t.teams.find(x=>x.id===id)||{}).name||'TBD'), A=nm(m.a), B=nm(m.b), bo=m.r===R(t)-1?t.finalsBo:t.bo;
+  if(mode==='scorebug'){
+    if(!m.live&&!demo)return; const c=m.cur||{}, rounds=c.ra!==''&&c.ra!=null, bigA=rounds?c.ra:m.sa, bigB=rounds?c.rb:m.sb, need=Math.ceil(bo/2);
+    const pips=(w)=>bo>1?`<span class="pips">${Array.from({length:need},(_,i)=>`<span class="pip ${i<w?'on':''}"></span>`).join('')}</span>`:'';
+    sb.innerHTML=`<div class="livebadge">LIVE</div><div class="tm a">${pips(+m.sa||0)}<span>${E(A)}</span></div><div class="sc a">${E(bigA===''?0:bigA)}</div>
+      <div class="mid"><div class="map">${E(c.map||'')}</div><div class="rd">${E(rn(t,m))} · BO${bo}</div></div><div class="sc b">${E(bigB===''?0:bigB)}</div><div class="tm b"><span>${E(B)}</span>${pips(+m.sb||0)}</div>`;
+    sb.classList.remove('hide'); sb.classList.add('fade');
+  }
+  if(mode==='veto'&&m.veto){
+    const steps=m.veto.steps, maps=[...new Set([...(t.pool||[]),...steps.map(s=>s.map).filter(Boolean)])];
+    const cards=maps.map(n=>{const s=steps.find(x=>x.map===n);let cls='avail',tag='',sub='';
+      if(s){ cls=s.act; const who=s.team?nm(s.team==='a'?m.a:m.b):''; tag=s.act==='ban'?'BANNED':s.act==='pick'?'PICKED':'DECIDER';
+        sub=s.act==='ban'?E(who):(s.act==='pick'?E(who)+(s.side?' · '+E(nm(s.sideTeam==='a'?m.a:m.b))+' '+(s.side==='Attack'?'ATK':'DEF'):''):(s.side?E(nm(s.sideTeam==='a'?m.a:m.b))+' '+(s.side==='Attack'?'ATK':'DEF'):'')); }
+      const col=s&&s.team==='b'?'var(--b)':'var(--a)';
+      return `<div class="vc ${cls}" style="--g:${VT.mapGrad(n)};--c:${col}"><div class="tag2">${tag}</div><div class="vn">${E(n)}</div><div class="vs">${sub}</div></div>`}).join('');
+    vt.innerHTML=`<div class="vh"><span>${E(A)}</span><i>MAP VETO</i><span>${E(B)}</span></div><div class="vrow">${cards}</div>`; vt.classList.remove('hide'); vt.classList.add('fade');
+  }
+  if(mode==='stats'&&m.stats&&Object.keys(m.stats).length){
+    const col=(tm,id,cls)=>{const ps=t.players.filter(p=>p.teamId===id&&m.stats[p.id]).sort((x,y)=>(+m.stats[y.id].acs||0)-(+m.stats[x.id].acs||0));
+      return `<div class="sp ${cls}"><h3><span>${E(tm)}</span></h3><table><tr><th>Player</th><th>Agent</th><th>ACS</th><th>K</th><th>D</th><th>A</th></tr>${ps.map(p=>{const s=m.stats[p.id];return `<tr><td><b>${E(p.riotId.split('#')[0])}</b></td><td class="ag">${E(s.agent||'')}</td><td>${E(s.acs??'')}</td><td>${E(s.k??0)}</td><td>${E(s.d??0)}</td><td>${E(s.a??0)}</td></tr>`}).join('')}</table></div>`};
+    st.innerHTML=col(A,m.a,'a')+col(B,m.b,'b'); st.classList.remove('hide'); st.classList.add('fade');
+  }
+ }catch(e){} }
+go(); if(!demo){new EventSource('/api/events').addEventListener('update',go);setInterval(go,15000);}
 </script></body></html>

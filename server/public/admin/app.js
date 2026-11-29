@@ -10,6 +10,11 @@ const D = window.desk || null;
 let S = (() => { try { const raw = (D && D.loadData()) || localStorage.getItem(KEY); const s = JSON.parse(raw); if (s && s.list) return s; } catch {} return { list: [], cur: null, tab: 'teams', allMaps: ALL_MAPS.slice() }; })();
 if (window.__locked) throw new Error('locked');
 S.allMaps = S.allMaps || ALL_MAPS.slice();
+S.list.forEach(t => { t.players = t.players || []; t.maxPlayers = t.maxPlayers ?? 50; t.pool = t.pool || DEFAULT_POOL.slice();
+  if (!t.players.length) t.teams.forEach(tm => String(tm.players || '').split('\n').map(x => x.trim()).filter(Boolean).forEach(r => t.players.push({ id: uid(), riotId: r, discord: '', rank: 'Unranked', role: 'Flex', agent: '', teamId: tm.id })));
+  t.teams.forEach(tm => { tm.players = ''; }); });
+S.obs = S.obs || { host: 'localhost', port: 4455, password: '', auto: true, record: true, gameScene: '', breakScene: '', autoconnect: false };
+let pmodal = null, statSort = 'acs'; const sel = new Set();
 let modal = null; // open match id
 const save = () => { const j = JSON.stringify(S); try { D ? D.saveData(j) : localStorage.setItem(KEY, j); } catch {} schedulePush(); };
 let hostInfo = null;
@@ -17,9 +22,11 @@ S.site = S.site || { url: '', key: '', auto: true };
 let pending = [], pushTimer = null;
 const setSync = txt => { const el = $('#sync'); if (el) el.textContent = txt; };
 const base = () => S.site.url.trim().replace(/\/+$/, '');
-const pubState = () => ({ tournaments: S.list.map(t => ({ id: t.id, name: t.name, bo: t.bo, finalsBo: t.finalsBo, signupsOpen: !!t.signupsOpen, maxTeams: t.maxTeams ?? 16, description: t.description || '', startDate: t.startDate || '', publicCodes: !!t.publicCodes,
-  teams: t.teams.map(x => ({ id: x.id, name: x.name, players: x.players })),
-  matches: t.matches.map(m => ({ id: m.id, r: m.r, i: m.i, a: m.a, b: m.b, sa: m.sa, sb: m.sb, winner: m.winner, bye: m.bye, live: !!m.live, time: m.time, code: m.code, veto: m.veto && { steps: m.veto.steps } })) })) });
+const members = (t, tm) => t.players.filter(p => p.teamId === tm.id);
+const pubState = () => ({ tournaments: S.list.map(t => ({ id: t.id, name: t.name, bo: t.bo, finalsBo: t.finalsBo, signupsOpen: !!t.signupsOpen, maxTeams: t.maxTeams ?? 16, maxPlayers: t.maxPlayers ?? 50, description: t.description || '', startDate: t.startDate || '', publicCodes: !!t.publicCodes, pool: t.pool,
+  players: t.players.map(p => ({ id: p.id, riotId: p.riotId, rank: p.rank, role: p.role, agent: p.agent || '', teamId: p.teamId })),
+  teams: t.teams.map(x => ({ id: x.id, name: x.name, players: members(t, x).map(p => p.riotId).join('\n') })),
+  matches: t.matches.map(m => ({ id: m.id, r: m.r, i: m.i, a: m.a, b: m.b, sa: m.sa, sb: m.sb, winner: m.winner, bye: m.bye, live: !!m.live, time: m.time, code: m.code, cur: m.cur || null, stats: m.stats || {}, veto: m.veto && { steps: m.veto.steps } })) })) });
 const api = (path, opt = {}) => fetch(base() + path, { ...opt, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.site.key.trim() } }).then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); });
 async function pushNow() { if (!S.site.url || (!S.site.key && !S.site.local)) return toast('Set website URL + key in Settings'); setSync('⟳ syncing'); try { await api('/api/state', { method: 'PUT', body: JSON.stringify(pubState()) }); setSync('● site synced ' + new Date().toLocaleTimeString()); } catch (e) { setSync('✕ sync failed: ' + e.message); } }
 function schedulePush() { if (!S.site.auto || !S.site.url || (!S.site.key && !S.site.local)) return; clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 1200); }
@@ -82,30 +89,47 @@ const views = {
     const ms = t.matches.filter(m => !m.bye), done = ms.filter(m => m.winner).length, live = ms.filter(m => m.live);
     const ready = ms.filter(m => !m.winner && m.a && m.b), nxt = ready.filter(m => !m.live).sort((a, b) => (a.time || '9').localeCompare(b.time || '9') || a.r - b.r).slice(0, 6);
     const sp = pending.filter(x => x.tid === t.id).length, synced = !!(S.site.url && (S.site.key || S.site.local));
-    const steps = [[t.teams.length >= 2, 'Add teams', 'teams'], [t.generated, 'Generate the bracket', 'bracket'], [t.generated && ready.length > 0 && ready.every(m => m.code), 'Set a party code on every ready match', 'matches'], [synced, 'Publish to a website', 'settings'], [t.signupsOpen, 'Open signups for players', 'settings']];
+    const steps = [[t.signupsOpen || t.players.length > 0, 'Collect players (open signups)', 'players'], [t.teams.length >= 2, 'Form teams', 'teams'], [t.generated, 'Generate the bracket', 'bracket'], [t.generated && ready.length > 0 && ready.every(m => m.code), 'Set a party code on every ready match', 'matches'], [synced, 'Publish to a website', 'settings']];
     const line = m => `<div class="team"><div class="grow"><b>${esc(label(t, m, 'a'))}</b> <span class="mut">vs</span> <b>${esc(label(t, m, 'b'))}</b><small>${t.generated ? roundName(t, m.r) : ''} ${m.time ? '· ' + esc(m.time.replace('T', ' ')) : ''}</small></div>${m.live ? '<span class="tag live">LIVE ' + esc(m.sa) + '–' + esc(m.sb) + '</span>' : ''}<button class="btn sm" data-act="open" data-id="${m.id}">Open</button></div>`;
     const urls = hostInfo && hostInfo.running ? hostInfo.urls : (S.site.url ? [S.site.url] : []);
-    return `<div class="stats"><div class="stat"><b>${t.teams.length}<small>/${t.maxTeams ?? 16}</small></b><span>Teams</span></div><div class="stat"><b>${done}<small>/${ms.length}</small></b><span>Matches played</span></div>
+    return `<div class="stats"><div class="stat"><b>${t.players.length}</b><span>Players</span></div><div class="stat"><b>${t.teams.length}<small>/${t.maxTeams ?? 16}</small></b><span>Teams</span></div><div class="stat"><b>${done}<small>/${ms.length}</small></b><span>Matches played</span></div>
       <div class="stat ${live.length ? 'hot' : ''}"><b>${live.length}</b><span>Live now</span></div><div class="stat"><b>${sp}</b><span>Pending signups</span></div></div>
       <div class="grid2" style="grid-template-columns:1fr 1fr">
       <div><div class="card"><h2>Checklist</h2>${steps.map(([ok, txt, tab]) => `<div class="chk2 ${ok ? 'ok' : ''}" data-act="tab" data-tab="${tab}"><span>${ok ? '✓' : '○'}</span>${txt}</div>`).join('')}</div>
       ${urls.length ? `<div class="card"><h2>Share with players</h2>${urls.map(u => `<div class="row" style="margin:4px 0"><span class="code grow">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button></div>`).join('')}</div>` : ''}</div>
       <div>${live.length ? `<div class="card live"><h2>Live now</h2>${live.map(line).join('')}</div>` : ''}<div class="card"><h2>Up next</h2>${nxt.length ? nxt.map(line).join('') : '<p class="mut">Nothing ready to play.</p>'}</div></div></div>`;
   },
+  players(t) {
+    const pend = pending.filter(x => x.tid === t.id), locked = t.generated;
+    const teamOpts = v => '<option value="">— no team —</option>' + t.teams.map(x => `<option value="${x.id}" ${v === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+    const opts = (arr, v) => arr.map(r => `<option ${r === v ? 'selected' : ''}>${r}</option>`).join('');
+    const rows = [...t.players].sort((a, b) => (a.teamId ? 1 : 0) - (b.teamId ? 1 : 0) || VT.RANKS.indexOf(b.rank) - VT.RANKS.indexOf(a.rank)).map(p => `<tr><td><input type="checkbox" data-change="psel" data-id="${p.id}" ${sel.has(p.id) ? 'checked' : ''}></td>
+      <td><b>${esc(p.riotId)}</b></td><td>${VT.rankPill(p.rank)}</td><td>${VT.rolePill(p.role)}</td><td class="mut">${esc(p.discord)}</td><td><select data-change="assign" data-id="${p.id}">${teamOpts(p.teamId)}</select></td><td><button class="btn sm" data-act="delPlayer" data-id="${p.id}">✕</button></td></tr>`).join('');
+    return `<div class="page-h"><h1>Players</h1><span class="mut">${t.players.length} total · ${t.players.filter(p => !p.teamId).length} without a team</span></div>
+      <div class="card"><div class="row"><h2 class="grow" style="margin:0">Signups inbox (${pend.length})</h2><button class="btn sm" data-act="fetchSignups">Refresh</button><button class="btn sm red" data-act="acceptAll" ${pend.length ? '' : 'disabled'}>Accept all</button></div>
+        ${pend.length ? pend.map(x => `<div class="team"><div class="avatar">${esc(x.riotId[0])}</div><div class="grow"><b>${esc(x.riotId)}</b> ${VT.rankPill(x.rank)} ${VT.rolePill(x.role)}<small>${esc(x.discord)}${x.agent ? ' · main ' + esc(x.agent) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></div>
+          <button class="btn sm red" data-act="acceptSignup" data-id="${x.id}">Accept</button><button class="btn sm" data-act="rejectSignup" data-id="${x.id}">Reject</button></div>`).join('') : `<p class="mut" style="margin:10px 0 0">No pending signups. ${t.signupsOpen ? 'Players sign up on the public site.' : 'Signups are closed — open them in Settings.'}</p>`}</div>
+      <div class="card"><h2>Add player manually</h2><div class="row"><input id="pr" placeholder="Riot ID (Name#TAG)"><input id="pd" placeholder="Discord"><select id="pk">${opts(VT.RANKS, 'Unranked')}</select><select id="pl">${opts(VT.ROLES, 'Flex')}</select><button class="btn red" data-act="addPlayer">Add</button></div></div>
+      <div class="card"><div class="toolbar"><button class="btn red" data-act="autoBalance" ${locked ? 'disabled' : ''}>Auto-balance teams</button><button class="btn" data-act="makeTeam" ${locked ? 'disabled' : ''}>Make team from selected (${sel.size})</button><button class="btn" data-act="selUn">Select unassigned</button><button class="btn" data-act="unassignAll" ${locked ? 'disabled' : ''}>Unassign all</button></div>
+        ${t.players.length ? `<table><tr><th></th><th>Riot ID</th><th>Rank</th><th>Role</th><th>Discord</th><th>Team</th><th></th></tr>${rows}</table>` : '<p class="mut">No players yet.</p>'}</div>`;
+  },
   teams(t) {
     const locked = t.generated;
-    return `<div class="grid2"><div class="card"><h2>Add team</h2>
+    return `<div class="page-h"><h1>Teams</h1></div><div class="grid2"><div class="card"><h2>Add team</h2>
       <input id="tn" placeholder="Team name" style="width:100%" ${locked ? 'disabled' : ''}><div class="sp"></div>
-      <textarea id="tp" placeholder="Players (Riot ID, one per line)\nName#TAG" ${locked ? 'disabled' : ''}></textarea><div class="sp"></div>
+      <textarea id="tp" placeholder="Players (optional) — Riot ID per line" ${locked ? 'disabled' : ''}></textarea><div class="sp"></div>
       <div class="row"><button class="btn red" data-act="addTeam" ${locked ? 'disabled' : ''}>Add team</button>
       <button class="btn" data-act="bulk" ${locked ? 'disabled' : ''}>Bulk add</button>
       <button class="btn" data-act="shuffle" ${locked ? 'disabled' : ''}>Shuffle seeds</button></div>
-      ${locked ? '<p class="mut">Bracket is generated — teams locked. Reset the bracket in Bracket tab to edit.</p>' : ''}</div>
-      <div>${S.site.url ? `<div class="card"><h2>Website signups</h2><div class="row"><button class="btn" data-act="fetchSignups">Fetch signups</button><span class="mut">${t.signupsOpen ? 'Signups open' : 'Signups closed (Settings)'}</span></div>
-        ${pending.filter(x => x.tid === t.id).map(x => `<div class="team"><div class="grow"><b>${esc(x.team)}</b> <span class="mut">· ${esc(x.contact)}</span><small>${esc(x.players)}</small></div>
-        <button class="btn sm red" data-act="acceptSignup" data-id="${x.id}" ${locked ? 'disabled' : ''}>Accept</button><button class="btn sm" data-act="rejectSignup" data-id="${x.id}">Reject</button></div>`).join('')}</div>` : ''}
-      <div class="card"><h2>Teams (${t.teams.length})</h2>${t.teams.length ? t.teams.map((x, i) => `<div class="team"><div class="seed">${i + 1}</div><div class="grow"><b>${esc(x.name)}</b><small>${esc(x.players)}</small></div>
-        ${locked ? '' : `<button class="btn sm" data-act="up" data-i="${i}">↑</button><button class="btn sm" data-act="down" data-i="${i}">↓</button><button class="btn sm" data-act="delTeam" data-i="${i}">✕</button>`}</div>`).join('') : '<p class="mut">No teams yet.</p>'}</div></div></div>`;
+      <p class="mut">Tip: collect players with signups, then use <b>Players → Auto-balance teams</b>.</p>
+      ${locked ? '<p class="mut">Bracket is generated — teams locked. Reset the bracket to edit.</p>' : ''}</div>
+      <div class="card"><h2>Teams (${t.teams.length})</h2>${t.teams.length ? t.teams.map((x, i) => { const ms = members(t, x); return `<div class="team"><div class="seed">${i + 1}</div><div class="grow"><input class="tname" value="${esc(x.name)}" data-change="tname" data-i="${i}">
+        <div class="chips">${ms.length ? ms.map(p => `<span class="chip">${esc(p.riotId)}<em>${esc(p.role)}</em></span>`).join('') : '<span class="mut">No players</span>'}</div></div>
+        ${locked ? '' : `<button class="btn sm" data-act="up" data-i="${i}">↑</button><button class="btn sm" data-act="down" data-i="${i}">↓</button><button class="btn sm" data-act="delTeam" data-i="${i}">✕</button>`}</div>`; }).join('') : '<p class="mut">No teams yet.</p>'}</div></div>`;
+  },
+  stats(t) {
+    return `<div class="page-h"><h1>Player stats</h1></div><div class="card">${VT.statsTable(t, { sort: statSort, attr: o => `data-act="openPlayer" data-id="${o.p.id}"`, sortAttr: k => `data-act="statSort" data-k="${k}"` })}
+      <p class="mut">Enter each player's agent and K/D/A in the match (Bracket → open match → Player stats). Click a row for the player profile.</p></div>`;
   },
   bracket(t) {
     if (!t.generated) return `<div class="card empty"><h2>${t.teams.length} teams</h2><p>Single-elimination bracket, seeded in team order. Byes go to top seeds.</p>
@@ -126,10 +150,28 @@ const views = {
       <td><button class="btn sm" data-act="open" data-id="${m.id}">Open</button></td></tr>`).join('')}</table></div>`;
   },
   maps(t) {
-    return `<div class="card"><h2>Active map pool (${t.pool.length})</h2><p class="mut">Used for vetoes. Changes only affect vetoes not yet started.</p>
-      <div class="row">${S.allMaps.map(m => `<label class="chk"><input type="checkbox" data-change="pool" data-map="${esc(m)}" ${t.pool.includes(m) ? 'checked' : ''}>${esc(m)}</label>`).join('')}</div><div class="sp"></div>
-      <div class="row"><input id="nm" placeholder="Add custom map"><button class="btn" data-act="addMap">Add</button><button class="btn" data-act="defaultPool">Reset to default 7</button></div>
+    return `<div class="page-h"><h1>Maps</h1><span class="mut">${t.pool.length} in pool</span></div><div class="card"><div class="row"><p class="mut grow" style="margin:0">Click a map to add or remove it from the veto pool. Pick/ban counts come from vetoes you run.</p><button class="btn sm" data-act="defaultPool">Reset to default 7</button></div><div class="sp"></div>
+      ${VT.mapCards(t, { all: S.allMaps, attr: n => `data-act="togglePool" data-map="${esc(n)}"` })}<div class="sp"></div>
+      <div class="row"><input id="nm" placeholder="Add custom map"><button class="btn" data-act="addMap">Add</button></div>
       ${t.pool.length < 3 ? '<p style="color:var(--amb)">Need at least 3 maps for a veto.</p>' : ''}</div>`;
+  },
+  broadcast(t) {
+    const o = S.obs, st = OBS.state, sc = st.scenes, o2 = (v) => sc.map(n => `<option ${n === v ? 'selected' : ''}>${esc(n)}</option>`).join(''), base = location.origin + '/overlay.html?t=' + t.id;
+    const scene = (k, v) => sc.length ? `<select data-change="ofield" data-k="${k}"><option value="">— don't switch —</option>${o2(v)}</select>` : `<input data-change="ofield" data-k="${k}" value="${esc(v)}" placeholder="Scene name">`;
+    const urls = [['Scorebug (round score, map, series)', base + '&mode=scorebug'], ['Map veto (picks, bans, sides)', base + '&mode=veto'], ['Player stats (both teams)', base + '&mode=stats']];
+    return `<div class="page-h"><h1>Broadcast</h1><span class="tag ${st.connected ? 'done' : 'tbd'}">${st.connected ? 'OBS connected' : 'OBS not connected'}</span></div>
+      <div class="card"><h2>1 · Connect to OBS</h2><div class="row"><label>Host <input data-change="ofield" data-k="host" value="${esc(o.host)}" style="width:130px"></label><label>Port <input data-change="ofield" data-k="port" value="${esc(o.port)}" style="width:80px"></label>
+        <label>Password <input type="password" data-change="ofield" data-k="password" value="${esc(o.password)}" style="width:150px"></label><button class="btn red" data-act="obsConnect">${st.connected ? 'Reconnect' : 'Connect'}</button>
+        <label class="chk"><input type="checkbox" data-change="ofield" data-k="autoconnect" ${o.autoconnect ? 'checked' : ''}>Connect on open</label></div>
+        ${st.error ? `<p style="color:var(--red)">${esc(st.error)}</p>` : ''}<p class="mut">In OBS: <b>Tools → WebSocket Server Settings</b> → enable the server (port 4455) and set a password. OBS and this page must be on the same computer. Use Chrome, Edge or Firefox (Safari blocks it).</p></div>
+      <div class="card"><h2>2 · Auto footage</h2><p class="mut">When you click <b>● Go live</b> on a match, OBS switches scene and starts recording. When the match is finished (or live ends) it stops recording and switches back.</p>
+        <div class="row"><label class="chk"><input type="checkbox" data-change="ofield" data-k="auto" ${o.auto ? 'checked' : ''}>Automatic control</label><label class="chk"><input type="checkbox" data-change="ofield" data-k="record" ${o.record ? 'checked' : ''}>Record each match</label></div><div class="sp"></div>
+        <div class="row"><label>Game scene (match live) ${scene('gameScene', o.gameScene)}</label><label>Break scene (match over) ${scene('breakScene', o.breakScene)}</label></div>
+        ${st.connected ? `<h3>Manual</h3><div class="row">${sc.map(n => `<button class="btn sm ${n === st.current ? 'red' : ''}" data-act="obsScene" data-n="${esc(n)}">${esc(n)}</button>`).join('')}<button class="btn sm ${st.recording ? 'red' : ''}" data-act="obsRec">${st.recording ? '■ Stop recording' : '● Start recording'}</button></div>` : ''}</div>
+      <div class="card"><h2>3 · Overlays (VCT style)</h2><p class="mut">Browser sources, transparent, update automatically. Add them in OBS at 1920×1080 or let me add them.</p>
+        ${urls.map(([n, u]) => `<div class="row" style="margin:6px 0"><b style="min-width:260px">${n}</b><span class="code grow" style="font-size:12px;word-break:break-all">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button><a class="btn sm" target="_blank" href="${esc(u)}&demo=1">Preview</a></div>`).join('')}
+        <div class="sp"></div><div class="row"><button class="btn red" data-act="obsSetup" ${st.connected ? '' : 'disabled'}>Add overlays to OBS scene</button><button class="btn" data-act="obsGame" ${st.connected ? '' : 'disabled'}>Add Valorant game capture (Windows)</button></div>
+        <p class="mut">Adds to the selected <b>Game scene</b> (or the current scene). The game capture hooks the VALORANT window automatically once the game is running. Valorant has no public spectator API, so the in-game camera/observer is still controlled in the game's own observer client.</p></div>`;
   },
   settings(t) {
     return `<div class="card"><h2>Tournament</h2><div class="row"><input id="sn" value="${esc(t.name)}" data-change="rename">
@@ -139,6 +181,7 @@ const views = {
       <h3>Public page</h3><textarea data-change="tfield" data-k="description" placeholder="Description, rules, prizes…">${esc(t.description || '')}</textarea><div class="sp"></div>
       <div class="row"><label>Start <input type="datetime-local" data-change="tfield" data-k="startDate" value="${esc(t.startDate || '')}"></label>
       <label>Max teams <input type="number" min="2" style="width:80px" data-change="tfield" data-k="maxTeams" value="${t.maxTeams ?? 16}"></label>
+      <label>Max players <input type="number" min="2" style="width:80px" data-change="tfield" data-k="maxPlayers" value="${t.maxPlayers ?? 50}"></label>
       <label class="chk"><input type="checkbox" data-change="tfield" data-k="signupsOpen" ${t.signupsOpen ? 'checked' : ''}>Signups open</label>
       <label class="chk"><input type="checkbox" data-change="tfield" data-k="publicCodes" ${t.publicCodes ? 'checked' : ''}>Show party codes publicly</label></div></div>
       ${D ? hostCard() : ''}
@@ -170,6 +213,16 @@ function render() {
 
 function renderModal() {
   const t = cur(), dlg = $('#dlg'), m = t && modal && t.matches.find(x => x.id === modal);
+  if (t && pmodal) {
+    const o = VT.playerStats(t).find(x => x.p.id === pmodal);
+    if (o) {
+      dlg.innerHTML = `<div class="dh"><b>Player profile</b><button class="btn sm" data-act="close">✕</button></div><div class="db">${VT.profileHtml(t, o)}<h3>Edit</h3><div class="row">
+        <label>Rank <select data-change="pfield" data-id="${o.p.id}" data-k="rank">${VT.RANKS.map(r => `<option ${r === o.p.rank ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
+        <label>Role <select data-change="pfield" data-id="${o.p.id}" data-k="role">${VT.ROLES.map(r => `<option ${r === o.p.role ? 'selected' : ''}>${r}</option>`).join('')}</select></label></div></div>`;
+      if (!dlg.open) dlg.showModal(); return;
+    }
+    pmodal = null;
+  }
   if (!m) { if (dlg.open) dlg.close(); return; }
   const A = label(t, m, 'a'), B = label(t, m, 'b'), v = m.veto, ready = m.a && m.b, nm = k => (k === 'a' ? A : B);
   let veto = '';
@@ -181,9 +234,12 @@ function renderModal() {
     veto = `<div class="grid2" style="grid-template-columns:1fr 1fr">
       <div class="steps">${v.steps.map((s, i) => `<div class="step ${s.act} ${i === ci ? 'cur' : ''}"><span class="k">${s.act}</span><span class="grow">${s.map ? '<b>' + esc(s.map) + '</b>' : '<span class="mut">—</span>'} ${s.team ? '<span class="mut">· ' + esc(nm(s.team)) + '</span>' : ''}</span>
         ${s.map && s.act !== 'ban' ? (s.side ? `<span class="tag done">${esc(nm(s.sideTeam))}: ${s.side}</span>` : (s.act === 'pick' ? `<span class="mut">${esc(nm(s.sideTeam))} picks side:</span> ` + sideBtns(m.id, i, [s.sideTeam]) : sideBtns(m.id, i, ['a', 'b'], nm))) : ''}</div>`).join('')}</div>
-      <div>${st ? `<h3>${st.act === 'decider' ? 'Decider' : esc(nm(st.team)) + ' — ' + st.act}</h3><div class="maps">${v.pool.map(mp => `<div class="map ${used.includes(mp) ? 'off' : ''}" ${used.includes(mp) ? '' : `data-act="vetoMap" data-id="${m.id}" data-map="${esc(mp)}"`}>${esc(mp)}</div>`).join('')}</div>` : '<h3>Veto complete</h3>'}
+      <div>${st ? `<h3>${st.act === 'decider' ? 'Decider' : esc(nm(st.team)) + ' — ' + st.act}</h3><div class="maps">${v.pool.map(mp => `<div class="map ${used.includes(mp) ? 'off' : ''}" style="background:${VT.mapGrad(mp)}" ${used.includes(mp) ? '' : `data-act="vetoMap" data-id="${m.id}" data-map="${esc(mp)}"`}>${esc(mp)}</div>`).join('')}</div>` : '<h3>Veto complete</h3>'}
       <div class="sp"></div><div class="row"><button class="btn sm" data-act="vetoUndo" data-id="${m.id}">Undo</button><button class="btn sm" data-act="vetoReset" data-id="${m.id}">Reset veto</button></div></div></div>`;
   }
+  const tp = id => t.players.filter(p => p.teamId === id);
+  const inp = (pid, f, v) => `<input data-change="mstat" data-id="${m.id}" data-pid="${pid}" data-f="${f}" value="${esc(v ?? '')}" ${f === 'agent' ? 'list="agents" style="width:120px" placeholder="Agent"' : 'type="number" min="0" style="width:62px" placeholder="' + f.toUpperCase() + '"'}>`;
+  const statsBlock = ready ? [['a', A], ['b', B]].map(([k, nm2]) => `<h4 style="margin:10px 0 4px">${esc(nm2)}</h4>${tp(m[k]).length ? `<table class="st"><tr><th>Player</th><th>Agent</th><th>K</th><th>D</th><th>A</th><th>ACS</th></tr>${tp(m[k]).map(p => { const s = (m.stats && m.stats[p.id]) || {}; return `<tr><td>${esc(p.riotId)}</td><td>${inp(p.id, 'agent', s.agent)}</td><td>${inp(p.id, 'k', s.k)}</td><td>${inp(p.id, 'd', s.d)}</td><td>${inp(p.id, 'a', s.a)}</td><td>${inp(p.id, 'acs', s.acs)}</td></tr>`; }).join('')}</table>` : '<p class="mut">No players on this team — assign players in the Players tab.</p>'}`).join('') + `<datalist id="agents">${VT.AGENTS.map(a => `<option value="${a}">`).join('')}</datalist>` : '<p class="mut">Waiting for both teams.</p>';
   $('#dlg').innerHTML = `<div class="dh"><b>${roundName(t, m.r)} · BO${boOf(t, m)}</b><button class="btn sm" data-act="close">✕</button></div><div class="db">
     <h2>${esc(A)} <span class="mut">vs</span> ${esc(B)}</h2>
     <div class="row"><label>Party code <input class="code" id="mc" size="12" value="${esc(m.code)}" data-change="field" data-id="${m.id}" data-k="code"></label>
@@ -191,9 +247,10 @@ function renderModal() {
     <label>Time <input type="datetime-local" value="${esc(m.time)}" data-change="field" data-id="${m.id}" data-k="time"></label></div>
     <h3>Result</h3><div class="row">${esc(A)} <input type="number" min="0" size="3" style="width:60px" id="sa" value="${esc(m.sa)}"> – <input type="number" min="0" style="width:60px" id="sb" value="${esc(m.sb)}"> ${esc(B)}
     <button class="btn red" data-act="result" data-id="${m.id}" ${ready ? '' : 'disabled'}>Save final result</button>
-    ${m.winner ? '' : `<button class="btn" data-act="liveScore" data-id="${m.id}" ${ready ? '' : 'disabled'}>${m.live ? 'Update live score' : '● Go live'}</button>${m.live ? `<button class="btn" data-act="endLive" data-id="${m.id}">End live</button>` : ''}`}
+    ${m.winner ? '' : `<span class="mut">Map</span><select id="lm">${['', ...((m.veto ? m.veto.steps.filter(x => x.map && x.act !== 'ban').map(x => x.map) : t.pool))].map(x => `<option ${(m.cur && m.cur.map) === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><span class="mut">Rounds</span><input type="number" min="0" id="ra" style="width:56px" value="${esc(m.cur ? m.cur.ra : '')}">–<input type="number" min="0" id="rb" style="width:56px" value="${esc(m.cur ? m.cur.rb : '')}"><button class="btn" data-act="liveScore" data-id="${m.id}" ${ready ? '' : 'disabled'}>${m.live ? 'Update live score' : '● Go live'}</button>${m.live ? `<button class="btn" data-act="endLive" data-id="${m.id}">End live</button>` : ''}`}
     ${m.winner && !m.bye ? `<button class="btn" data-act="clearResult" data-id="${m.id}">Clear</button><span class="tag done">Winner: ${esc(teamOf(t, m.winner).name)}</span>` : ''}</div>
     <h3>Map veto</h3>${veto}
+    <h3>Player stats</h3>${statsBlock}
     <h3>Notes</h3><textarea data-change="field" data-id="${m.id}" data-k="notes">${esc(m.notes)}</textarea>
     <div class="sp"></div><button class="btn" data-act="copySummary" data-id="${m.id}">Copy match summary (for Discord)</button></div>`;
   if (!dlg.open) dlg.showModal();
@@ -212,26 +269,42 @@ const actions = {
   tab: d => { S.tab = d.tab; render(); },
   newT: () => formDialog('New tournament', `<div class="row"><input name="n" placeholder="Tournament name" style="flex:1" autofocus>
     <label>Default <select name="bo"><option value="1">BO1</option><option value="3">BO3</option></select></label><label>Final <select name="fbo"><option value="1">BO1</option><option value="3" selected>BO3</option><option value="5">BO5</option></select></label></div>`, d => {
-    const f = d.querySelector('form'), t = { id: uid(), name: f.n.value.trim() || 'Untitled tournament', bo: +f.bo.value, finalsBo: +f.fbo.value, teams: [], matches: [], generated: false, pool: DEFAULT_POOL.slice(), signupsOpen: false, maxTeams: 16, description: '', startDate: '', publicCodes: false };
+    const f = d.querySelector('form'), t = { id: uid(), name: f.n.value.trim() || 'Untitled tournament', bo: +f.bo.value, finalsBo: +f.fbo.value, teams: [], matches: [], generated: false, pool: DEFAULT_POOL.slice(), players: [], maxPlayers: 50, signupsOpen: false, maxTeams: 16, description: '', startDate: '', publicCodes: false };
     S.list.push(t); S.cur = t.id; S.tab = 'overview'; render();
   }),
-  addTeam: () => { const n = $('#tn').value.trim(); if (!n) return toast('Enter a team name'); cur().teams.push({ id: uid(), name: n, players: $('#tp').value.trim() }); render(); $('#tn').focus(); },
+  addTeam: () => { const t = cur(), n = $('#tn').value.trim(); if (!n) return toast('Enter a team name'); const tm = { id: uid(), name: n, players: '' }; t.teams.push(tm);
+    $('#tp').value.split('\n').map(x => x.trim()).filter(Boolean).forEach(r => t.players.push({ id: uid(), riotId: r, discord: '', rank: 'Unranked', role: 'Flex', agent: '', teamId: tm.id })); render(); $('#tn').focus(); },
   bulk: () => formDialog('Bulk add teams', '<p class="mut">One team name per line.</p><textarea name="b" style="height:220px"></textarea>', d => {
     d.querySelector('form').b.value.split('\n').map(s => s.trim()).filter(Boolean).forEach(n => cur().teams.push({ id: uid(), name: n, players: '' })); render(); }),
   shuffle: () => { const a = cur().teams; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } render(); },
   up: d => { const a = cur().teams, i = +d.i; if (i > 0) { [a[i], a[i - 1]] = [a[i - 1], a[i]]; render(); } },
   down: d => { const a = cur().teams, i = +d.i; if (i < a.length - 1) { [a[i], a[i + 1]] = [a[i + 1], a[i]]; render(); } },
-  delTeam: d => { const x = cur().teams[+d.i]; if (x && confirm('Remove team "' + x.name + '"?')) { cur().teams.splice(+d.i, 1); render(); } },
+  delTeam: d => { const t = cur(), x = t.teams[+d.i]; if (x && confirm('Remove team "' + x.name + '"? Its players become unassigned.')) { t.players.forEach(p => { if (p.teamId === x.id) p.teamId = null; }); t.teams.splice(+d.i, 1); render(); } },
+  addPlayer: () => { const r = $('#pr').value.trim(); if (!/^.{1,32}#[A-Za-z0-9]{2,8}$/.test(r)) return toast('Riot ID must look like Name#TAG'); const t = cur(); if (t.players.some(p => p.riotId.toLowerCase() === r.toLowerCase())) return toast('Already added'); t.players.push({ id: uid(), riotId: r, discord: $('#pd').value.trim(), rank: $('#pk').value, role: $('#pl').value, agent: '', teamId: null }); render(); },
+  delPlayer: d => { const t = cur(), p = t.players.find(x => x.id === d.id); if (p && confirm('Remove ' + p.riotId + '?')) { t.players = t.players.filter(x => x.id !== d.id); sel.delete(d.id); render(); } },
+  selUn: () => { cur().players.filter(p => !p.teamId).forEach(p => sel.add(p.id)); render(); },
+  unassignAll: () => { if (confirm('Remove every player from their team?')) { cur().players.forEach(p => { p.teamId = null; }); render(); } },
+  makeTeam: () => { const t = cur(); if (t.generated) return toast('Reset the bracket first'); if (!sel.size) return toast('Select players first'); formDialog('New team', '<input name="n" placeholder="Team name" style="width:100%" autofocus>', d => { const n = d.querySelector('form').n.value.trim() || 'Team ' + (t.teams.length + 1), tm = { id: uid(), name: n, players: '' }; t.teams.push(tm); t.players.forEach(p => { if (sel.has(p.id)) p.teamId = tm.id; }); sel.clear(); render(); }); },
+  autoBalance: () => { const t = cur(); if (t.generated) return toast('Reset the bracket first'); const un = t.players.filter(p => !p.teamId); if (un.length < 2) return toast('Need at least 2 unassigned players');
+    formDialog('Auto-balance teams', `<div class="row"><label>Team size <input name="sz" type="number" min="1" value="5" style="width:70px"></label><label>Name prefix <input name="px" value="Team"></label></div><p class="mut">${un.length} unassigned players are split into balanced new teams by rank (snake draft).</p>`, d => {
+      const f = d.querySelector('form'), size = Math.max(1, +f.sz.value || 5), n = Math.max(1, Math.ceil(un.length / size)), px = f.px.value.trim() || 'Team';
+      const ranked = [...un].sort((a, b) => VT.RANKS.indexOf(b.rank) - VT.RANKS.indexOf(a.rank) || Math.random() - .5);
+      const teams = Array.from({ length: n }, (_, i) => ({ id: uid(), name: `${px} ${t.teams.length + i + 1}`, players: '' }));
+      ranked.forEach((p, i) => { const r = Math.floor(i / n), k = i % n; p.teamId = teams[r % 2 ? n - 1 - k : k].id; });
+      t.teams.push(...teams); render(); toast(n + ' teams created'); }); },
+  openPlayer: d => { pmodal = d.id; modal = null; renderModal(); },
+  statSort: d => { statSort = d.k; render(); },
+  togglePool: d => { const t = cur(); t.pool = t.pool.includes(d.map) ? t.pool.filter(x => x !== d.map) : S.allMaps.filter(m => m === d.map || t.pool.includes(m)); render(); },
   copyText: d => copy(d.v),
   gen: () => { generate(cur()); S.tab = 'bracket'; render(); },
   reset: () => { if (confirm('Reset bracket? All results, codes and vetoes will be lost.')) { const t = cur(); t.matches = []; t.generated = false; render(); } },
-  open: d => { modal = d.id; renderModal(); },
-  close: () => { modal = null; $('#dlg').close(); render(); },
+  open: d => { modal = d.id; pmodal = null; renderModal(); },
+  close: () => { modal = null; pmodal = null; $('#dlg').close(); render(); },
   copyCode: d => { const m = M(d.id); m.code ? copy(m.code) : toast('No code set'); },
   copySummary: d => copy(summary(cur(), M(d.id))),
   result: d => { const t = cur(), m = M(d.id), sa = parseInt($('#sa').value), sb = parseInt($('#sb').value);
     if (isNaN(sa) || isNaN(sb) || sa === sb) return toast('Enter a valid non-tied score');
-    m.sa = sa; m.sb = sb; m.live = false; m.winner = sa > sb ? m.a : m.b; recompute(t); render(); },
+    const was = m.live; m.sa = sa; m.sb = sb; m.live = false; m.winner = sa > sb ? m.a : m.b; recompute(t); render(); if (was) obsAuto('end'); },
   clearResult: d => { const t = cur(), m = M(d.id); m.winner = null; m.live = false; m.sa = m.sb = ''; recompute(t); render(); },
   vetoStart: d => { const t = cur(), m = M(d.id), pool = t.pool.slice(); m.veto = { pool, steps: vetoPlan(pool.length, boOf(t, m)) }; autoDecider(m.veto); render(); },
   vetoMap: d => { const v = M(d.id).veto, i = curStep(v); if (i < 0) return; v.steps[i].map = d.map; autoDecider(v); render(); },
@@ -242,16 +315,40 @@ const actions = {
   defaultPool: () => { cur().pool = DEFAULT_POOL.slice(); render(); },
   export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' })); a.download = 'valorant-organizer-backup.json'; a.click(); },
   import: () => $('#file').click(),
-  liveScore: d => { const m = M(d.id); m.sa = parseInt($('#sa').value) || 0; m.sb = parseInt($('#sb').value) || 0; m.live = true; render(); toast('Live score updated'); },
-  endLive: d => { M(d.id).live = false; render(); },
+  liveScore: d => { const m = M(d.id), was = m.live; m.sa = parseInt($('#sa').value) || 0; m.sb = parseInt($('#sb').value) || 0; const ra = $('#ra').value, rb = $('#rb').value; m.cur = { map: $('#lm').value, ra: ra === '' ? '' : +ra, rb: rb === '' ? '' : +rb }; m.live = true; render(); toast('Live score updated'); if (!was) obsAuto('live'); },
+  endLive: d => { M(d.id).live = false; render(); obsAuto('end'); },
+  obsConnect: async () => { try { await OBS.connect(S.obs); toast('OBS connected'); } catch (e) { toast(e.message); } render(); },
+  obsScene: d => OBS.setScene(d.n).catch(e => toast(e.message)),
+  obsRec: () => (OBS.state.recording ? OBS.stopRecord() : OBS.startRecord()).catch(e => toast(e.message)),
+  obsSetup: async () => { const t = cur(), sc = S.obs.gameScene || OBS.state.current, b = location.origin + '/overlay.html?t=' + t.id; try { for (const [n, m] of [['VCT Scorebug', 'scorebug'], ['VCT Map Veto', 'veto'], ['VCT Player Stats', 'stats']]) await OBS.addInput(sc, n, 'browser_source', { url: b + '&mode=' + m, width: 1920, height: 1080, css: '' }); toast('Overlays added to ' + sc); } catch (e) { toast(e.message); } },
+  obsGame: async () => { const sc = S.obs.gameScene || OBS.state.current; try { await OBS.addInput(sc, 'Valorant', 'game_capture', { capture_mode: 'window', window: 'VALORANT  :UnrealWindow:VALORANT-Win64-Shipping.exe', priority: 2 }); toast('Game capture added to ' + sc); } catch (e) { toast(e.message); } },
   pushNow: () => pushNow(),
-  fetchSignups: async () => { try { pending = await api('/api/signups'); render(); toast(pending.length + ' signups'); } catch (e) { toast('Failed: ' + e.message); } },
-  acceptSignup: async d => { const x = pending.find(s => s.id === d.id), t = cur(); if (!x || t.generated) return; t.teams.push({ id: uid(), name: x.team, players: x.players }); pending = pending.filter(s => s.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
-  rejectSignup: async d => { pending = pending.filter(s => s.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
+  fetchSignups: () => loadPending(false),
+  acceptSignup: async d => { const x = pending.find(q => q.id === d.id), t = cur(); if (!x) return; addFromSignup(t, x); pending = pending.filter(q => q.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
+  acceptAll: async () => { const t = cur(), list = pending.filter(q => q.tid === t.id); list.forEach(x => addFromSignup(t, x)); pending = pending.filter(q => q.tid !== t.id); render(); toast(list.length + ' players added'); for (const x of list) { try { await api('/api/signups/' + x.id, { method: 'DELETE' }); } catch {} } },
+  rejectSignup: async d => { pending = pending.filter(q => q.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
   delT: () => { if (confirm('Delete this tournament?')) { S.list = S.list.filter(t => t.id !== S.cur); S.cur = S.list[0]?.id || null; render(); } }
 };
+function addFromSignup(t, x) { if (!t.players.some(p => p.riotId.toLowerCase() === x.riotId.toLowerCase())) t.players.push({ id: uid(), riotId: x.riotId, discord: x.discord, rank: x.rank, role: x.role, agent: x.agent || '', teamId: null }); }
+async function loadPending(silent) { try { pending = await api('/api/signups'); if (!silent) toast(pending.length + ' pending'); const a = document.activeElement; if (silent && a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return; if (['players', 'overview'].includes(S.tab) && !modal && !pmodal) render(); } catch (e) { if (!silent) toast('Failed: ' + e.message); } }
+setInterval(() => { if (!document.hidden) loadPending(true); }, 20000);
+async function obsAuto(ev) {
+  const o = S.obs; if (!o.auto || !OBS.state.connected) return;
+  try {
+    if (ev === 'live') { if (o.gameScene) await OBS.setScene(o.gameScene); if (o.record) await OBS.startRecord(); toast('OBS: live'); }
+    else { if (o.record) await OBS.stopRecord(); if (o.breakScene) await OBS.setScene(o.breakScene); toast('OBS: match ended'); }
+  } catch (e) { toast('OBS: ' + e.message); }
+}
+OBS.onChange(() => { if (S.tab === 'broadcast' && !/INPUT|SELECT/.test((document.activeElement || {}).tagName || '')) render(); });
+if (S.obs.autoconnect) OBS.connect(S.obs).then(render).catch(() => {});
 const changes = {
-  switch: el => { S.cur = el.value; modal = null; render(); },
+  ofield: el => { S.obs[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; save(); },
+  psel: el => { el.checked ? sel.add(el.dataset.id) : sel.delete(el.dataset.id); render(); },
+  assign: el => { const p = cur().players.find(x => x.id === el.dataset.id); p.teamId = el.value || null; render(); },
+  tname: el => { cur().teams[+el.dataset.i].name = el.value.trim() || cur().teams[+el.dataset.i].name; render(); },
+  pfield: el => { const p = cur().players.find(x => x.id === el.dataset.id); p[el.dataset.k] = el.value; render(); },
+  mstat: el => { const m = M(el.dataset.id); m.stats = m.stats || {}; (m.stats[el.dataset.pid] = m.stats[el.dataset.pid] || {})[el.dataset.f] = el.value; save(); },
+  switch: el => { S.cur = el.value; modal = null; pmodal = null; render(); },
   field: el => { const m = M(el.dataset.id); m[el.dataset.k] = el.value; save(); if (S.tab === 'matches' || S.tab === 'bracket') { const sx = scrollX; render(); scrollTo(sx, scrollY); } },
   pool: el => { const t = cur(); t.pool = S.allMaps.filter(m => m === el.dataset.map ? el.checked : t.pool.includes(m)); render(); },
   tfield: el => { const t = cur(); t[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; render(); },
@@ -266,12 +363,12 @@ document.addEventListener('change', e => {
   if (el.id === 'file') { const r = new FileReader(); r.onload = () => { try { const s = JSON.parse(r.result); if (!s.list) throw 0; s.site = S.site; S = s; render(); toast('Imported'); } catch { toast('Invalid file'); } }; r.readAsText(el.files[0]); return; }
   changes[el.dataset.change]?.(el);
 });
-$('#dlg').addEventListener('close', () => { if (modal) { modal = null; render(); } });
+$('#dlg').addEventListener('close', () => { if (modal || pmodal) { modal = null; pmodal = null; render(); } });
 render();
 schedulePush();
 (async () => {
   const info = await D.info().catch(() => ({ urls: [] }));
   hostInfo = { running: true, port: info.port, urls: info.urls || [], autostart: false };
   S.site = { url: location.origin, key: D.key(), auto: true, local: true };
-  pushNow(); render();
+  pushNow(); render(); loadPending(true);
 })();
