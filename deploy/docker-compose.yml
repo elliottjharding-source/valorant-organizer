@@ -1,0 +1,38 @@
+# Valorant OCE Tournament Maker — production stack: app + Caddy (automatic HTTPS)
+# Usage:  cp .env.example .env  &&  edit .env  &&  docker compose up -d --build
+services:
+  app:
+    build: ./app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "3000"
+      DATA_DIR: /data
+      HOST: 0.0.0.0
+    volumes:
+      - ./data:/data            # ALL persistent state lives here — back this folder up
+    expose: ["3000"]            # not published to the host; only Caddy can reach it
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    user: "1000:1000"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,4 +1,4 @@
-# Valorant Tournament Website
+# Valorant OCE Tournament Maker
 
 A website, nothing to install for organizers or players.
 

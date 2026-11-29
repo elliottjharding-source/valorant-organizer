@@ -155,7 +155,7 @@ if (require.main === module) {
   if (!key) { key = crypto.randomBytes(18).toString('base64url'); fs.writeFileSync(kf, key); }
   createServer({ port, host: process.env.HOST || '0.0.0.0', key, dataDir })
     .then(s => {
-      console.log(`\nValorant Tournament Organizer is running.\n  Organizer panel: http://localhost:${s.port}/admin/\n  Public site:                     http://localhost:${s.port}/`);
+      console.log(`\nValorant OCE Tournament Maker is running.\n  Organizer panel: http://localhost:${s.port}/admin/\n  Public site:                     http://localhost:${s.port}/`);
       s.lan.forEach(a => console.log(`  Players on your network:         http://${a}:${s.port}/`));
       console.log(`  Admin key for other devices:     ${key}   (also in ${kf})\n`);
     })

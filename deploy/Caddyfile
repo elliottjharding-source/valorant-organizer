@@ -1,0 +1,14 @@
+# SITE_ADDRESS comes from .env. Examples:
+#   tournaments.example.com   -> Caddy gets a free Let's Encrypt certificate automatically (needs public DNS + ports 80/443 open)
+#   :80                       -> plain HTTP only (internal network, no certificate)
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	reverse_proxy app:3000 {
+		flush_interval -1        # keeps the live-update stream (Server-Sent Events) instant
+		header_up X-Forwarded-Proto {scheme}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

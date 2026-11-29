@@ -224,7 +224,7 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
   }
   async function makeTemplate() {
     const g = eff().guildId; let tpl;
-    try { tpl = await bot('POST', `/guilds/${g}/templates`, { name: 'Valorant Tournament', description: 'Channels, roles and rules for a Valorant tournament server.' }); }
+    try { tpl = await bot('POST', `/guilds/${g}/templates`, { name: 'Valorant OCE Tournament', description: 'Channels, roles and rules for a Valorant OCE tournament server.' }); }
     catch (e) { const list = await bot('GET', `/guilds/${g}/templates`).catch(() => null); if (list && list[0]) { tpl = await bot('PUT', `/guilds/${g}/templates/${list[0].code}`).catch(() => list[0]); } else throw e; }
     store.templateUrl = 'https://discord.new/' + tpl.code; save(); return store.templateUrl;
   }

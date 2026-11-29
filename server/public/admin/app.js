@@ -169,7 +169,7 @@ function makeDemo() {
   const colors = ['#4aa8ff', '#ff4655', '#3ddc97', '#f5b942', '#b08cff', '#ff8a3d', '#2fd0c8', '#ff6fb1'];
   const day = d => new Date(Date.now() + d * 3600e3).toISOString().slice(0, 16);
   const t = { id: uid(), name: 'Demo Cup', bo: 1, finalsBo: 3, teams: [], players: [], matches: [], generated: false, pool: DEFAULT_POOL.slice(), maxPlayers: 50, signupsOpen: true, maxTeams: 16,
-    description: 'Demo tournament with sample teams, results and stats. Delete it any time in Settings.', startDate: day(-1), publicCodes: false, scene: 'auto', casters: 'Demo Caster & Co-Caster', ticker: 'This is a demo tournament · Try the on-air controller in the Broadcast tab' };
+    description: 'Demo tournament with sample teams, results and stats. Delete it any time in Settings.', startDate: day(-1), publicCodes: false, scene: 'auto', casters: 'Demo Caster & Co-Caster', ticker: 'Valorant OCE Tournament Maker · demo tournament · try the on-air controller in the Broadcast tab' };
   names.forEach((n, i) => { const tm = { id: uid(), name: n, players: '', color: colors[i] }; t.teams.push(tm);
     for (let k = 0; k < 5; k++) t.players.push({ id: uid(), riotId: `${n.split(' ')[0]}${k + 1}#${['EUW', 'NA1', 'GG', 'VAL', 'TAG'][k]}`, discord: n.split(' ')[0].toLowerCase() + (k + 1), rank: VT.RANKS[2 + ((i + k * 2) % 7)], role: VT.ROLES[(k + 1) % 5], agent: '', party: n, teamId: tm.id }); });
   [['LoneWolf#SOLO', 'Gold', ''], ['DuoOne#PAIR', 'Silver', 'Besties'], ['DuoTwo#PAIR', 'Platinum', 'Besties']].forEach(([r, k, pa]) => t.players.push({ id: uid(), riotId: r, discord: r.split('#')[0].toLowerCase(), rank: k, role: 'Flex', agent: '', party: pa, teamId: null }));

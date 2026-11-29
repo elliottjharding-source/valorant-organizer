@@ -1,4 +1,4 @@
-# Discord server layout (what "Build my server" creates)
+# Valorant OCE Tournament Maker — Discord server layout (what "Build my server" creates)
 
 Roles: Organizer (red, manage messages/channels) · Caster (teal) · Captain (gold) · Verified (green)
 

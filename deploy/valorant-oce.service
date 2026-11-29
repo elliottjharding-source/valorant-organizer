@@ -1,0 +1,25 @@
+# Non-Docker option (Linux + systemd). Install to /etc/systemd/system/valorant-oce.service
+# 1) sudo useradd --system --home /opt/valorant-oce --shell /usr/sbin/nologin valorant
+# 2) copy the app/ folder to /opt/valorant-oce/app and create /opt/valorant-oce/.env (see .env.example)
+# 3) sudo systemctl daemon-reload && sudo systemctl enable --now valorant-oce
+[Unit]
+Description=Valorant OCE Tournament Maker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=valorant
+WorkingDirectory=/opt/valorant-oce/app
+EnvironmentFile=/opt/valorant-oce/.env
+Environment=PORT=3000 HOST=127.0.0.1 DATA_DIR=/opt/valorant-oce/data NODE_ENV=production
+ExecStart=/usr/bin/node /opt/valorant-oce/app/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/valorant-oce/data
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
