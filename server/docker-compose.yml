@@ -1,0 +1,8 @@
+services:
+  site:
+    build: .
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    environment:
+      ADMIN_KEY: ${ADMIN_KEY:?set ADMIN_KEY in a .env file}
+    volumes: ["./data:/data"]

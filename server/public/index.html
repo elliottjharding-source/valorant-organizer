@@ -2,6 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Valorant Tournaments</title>
 <style>
+.hero{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:24px;margin-bottom:16px;border-radius:8px;border:1px solid var(--line);background:linear-gradient(120deg,#1b2733 40%,#3a1c22)}.hero h1{margin:6px 0 4px;font-size:28px}.hero button{font-size:16px;padding:12px 22px}
+@media(max-width:600px){main{padding:12px}.hero{padding:16px}.hero h1{font-size:22px}table{display:block;overflow-x:auto}}
 :root{--bg:#0f1923;--panel:#1b2733;--p2:#233342;--line:#33475a;--txt:#ece8e1;--mut:#8b97a3;--red:#ff4655;--grn:#3ddc97;--amb:#f5b942}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}
 header{padding:16px 20px;background:#0b121a;border-bottom:2px solid var(--red);display:flex;gap:14px;align-items:center;flex-wrap:wrap}
@@ -62,10 +64,12 @@ function render(){const t=T();$('#sel').innerHTML=D.tournaments.map(x=>`<option 
   const live=t.matches.filter(m=>m.live);
   const focus=document.activeElement&&document.activeElement.form&&document.activeElement.form.id==='su';
   if(focus&&tab==='signup')return; // don't clobber the form while typing
-  $('#main').innerHTML=`<div class="card"><h2>${esc(t.name)}</h2><p class="mut" style="margin:0">${t.startDate?'Starts '+esc(when(t.startDate))+' · ':''}BO${t.bo}, final BO${t.finalsBo}</p>${t.description?`<pre style="margin-top:8px">${esc(t.description)}</pre>`:''}</div>
+  const fin=t.matches.length&&t.matches.find(m=>m.r===R(t)-1).winner, st=fin?['Finished','done']:live.length?['Live','lv']:t.matches.length?['In progress','']:t.signupsOpen?['Registration open','done']:['Upcoming',''];
+  $('#main').innerHTML=`<div class="hero"><div><span class="tag ${st[1]}">${st[0]}</span><h1>${esc(t.name)}</h1><p class="mut" style="margin:0">${t.startDate?'Starts '+esc(when(t.startDate))+' · ':''}BO${t.bo}, final BO${t.finalsBo} · ${t.teams.length}/${t.maxTeams} teams</p></div>${t.signupsOpen?'<button class="red" data-t="signup">Sign up →</button>':''}</div>${t.description?`<div class="card"><h2>About</h2><pre style="color:var(--txt)">${esc(t.description)}</pre></div>`:''}
   ${live.length?`<div class="card live"><h2><span class="dot"></span>Live now</h2>${live.map(m=>`<div style="font-size:18px;font-weight:700">${esc(lab(t,m,'a'))} <span class="code">${esc(m.sa)} – ${esc(m.sb)}</span> ${esc(lab(t,m,'b'))} <span class="mut" style="font-size:13px">${rn(t,m.r)}</span></div>`).join('')}</div>`:''}
   ${tabs[tab](t)}`}
 $('#sel').onchange=e=>{cur=e.target.value;location.hash=cur;msg='';render()};
+$('#main').onclick=e=>{const b=e.target.closest('button[data-t]');if(b){tab=b.dataset.t;render()}};
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.t;render()}};
 document.addEventListener('submit',async e=>{if(e.target.id!=='su')return;e.preventDefault();const f=e.target;
   const r=await fetch('/api/signups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tid:cur,team:f.team.value,players:f.players.value,contact:f.contact.value})});

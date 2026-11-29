@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Overlay</title>
+<style>html,body{margin:0;background:transparent;font:700 28px "Segoe UI",Roboto,sans-serif;color:#fff}
+.bar{display:none;align-items:stretch;width:max-content;margin:20px;background:#0f1923ee;border-left:6px solid #ff4655;border-radius:4px;overflow:hidden}
+.bar.on{display:flex}.n{padding:10px 22px}.s{padding:10px 20px;background:#ff4655;font-size:34px;letter-spacing:3px}.r{padding:10px 18px;background:#16212b;color:#8b97a3;font-size:16px;display:flex;align-items:center;text-transform:uppercase}</style></head>
+<body><div class="bar" id="bar"><div class="r" id="r"></div><div class="n" id="a"></div><div class="s" id="s"></div><div class="n" id="b"></div></div>
+<script>
+// OBS browser source: /overlay.html?t=<tournamentId>  (omit t for the first tournament). Shows the live match.
+const q=new URLSearchParams(location.search).get('t');
+async function go(){try{const d=await (await fetch('/api/state')).json(),t=d.tournaments.find(x=>x.id===q)||d.tournaments[0],bar=document.getElementById('bar');
+ const m=t&&t.matches.find(m=>m.live);if(!m){bar.classList.remove('on');return}
+ const n=id=>(t.teams.find(x=>x.id===id)||{name:'TBD'}).name,R=Math.max(...t.matches.map(x=>x.r))+1,k=R-m.r;
+ a.textContent=n(m.a);b.textContent=n(m.b);s.textContent=m.sa+' – '+m.sb;r.textContent=k===1?'Final':k===2?'Semi-final':k===3?'Quarter-final':'Round '+(m.r+1);bar.classList.add('on')}catch{}}
+go();new EventSource('/api/events').addEventListener('update',go);setInterval(go,15000);
+</script></body></html>

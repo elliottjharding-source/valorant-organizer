@@ -6,10 +6,12 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 const ALL_MAPS = ['Abyss', 'Ascent', 'Bind', 'Breeze', 'Corrode', 'Fracture', 'Haven', 'Icebox', 'Lotus', 'Pearl', 'Split', 'Sunset'];
 const DEFAULT_POOL = ['Abyss', 'Ascent', 'Bind', 'Haven', 'Lotus', 'Split', 'Sunset'];
 
-let S = (() => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.list) return s; } catch {} return { list: [], cur: null, tab: 'teams', allMaps: ALL_MAPS.slice() }; })();
+const D = window.desk || null;
+let S = (() => { try { const raw = (D && D.loadData()) || localStorage.getItem(KEY); const s = JSON.parse(raw); if (s && s.list) return s; } catch {} return { list: [], cur: null, tab: 'teams', allMaps: ALL_MAPS.slice() }; })();
 S.allMaps = S.allMaps || ALL_MAPS.slice();
 let modal = null; // open match id
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} schedulePush(); };
+const save = () => { const j = JSON.stringify(S); try { D ? D.saveData(j) : localStorage.setItem(KEY, j); } catch {} schedulePush(); };
+let hostInfo = null;
 S.site = S.site || { url: '', key: '', auto: true };
 let pending = [], pushTimer = null;
 const setSync = txt => { const el = $('#sync'); if (el) el.textContent = txt; };
@@ -75,6 +77,20 @@ function summary(t, m) {
 
 // ---------- views ----------
 const views = {
+  overview(t) {
+    const ms = t.matches.filter(m => !m.bye), done = ms.filter(m => m.winner).length, live = ms.filter(m => m.live);
+    const ready = ms.filter(m => !m.winner && m.a && m.b), nxt = ready.filter(m => !m.live).sort((a, b) => (a.time || '9').localeCompare(b.time || '9') || a.r - b.r).slice(0, 6);
+    const sp = pending.filter(x => x.tid === t.id).length, synced = !!(S.site.url && S.site.key);
+    const steps = [[t.teams.length >= 2, 'Add teams', 'teams'], [t.generated, 'Generate the bracket', 'bracket'], [t.generated && ready.length > 0 && ready.every(m => m.code), 'Set a party code on every ready match', 'matches'], [synced, 'Publish to a website', 'settings'], [t.signupsOpen, 'Open signups for players', 'settings']];
+    const line = m => `<div class="team"><div class="grow"><b>${esc(label(t, m, 'a'))}</b> <span class="mut">vs</span> <b>${esc(label(t, m, 'b'))}</b><small>${t.generated ? roundName(t, m.r) : ''} ${m.time ? '· ' + esc(m.time.replace('T', ' ')) : ''}</small></div>${m.live ? '<span class="tag live">LIVE ' + esc(m.sa) + '–' + esc(m.sb) + '</span>' : ''}<button class="btn sm" data-act="open" data-id="${m.id}">Open</button></div>`;
+    const urls = hostInfo && hostInfo.running ? hostInfo.urls : (S.site.url ? [S.site.url] : []);
+    return `<div class="stats"><div class="stat"><b>${t.teams.length}<small>/${t.maxTeams ?? 16}</small></b><span>Teams</span></div><div class="stat"><b>${done}<small>/${ms.length}</small></b><span>Matches played</span></div>
+      <div class="stat ${live.length ? 'hot' : ''}"><b>${live.length}</b><span>Live now</span></div><div class="stat"><b>${sp}</b><span>Pending signups</span></div></div>
+      <div class="grid2" style="grid-template-columns:1fr 1fr">
+      <div><div class="card"><h2>Checklist</h2>${steps.map(([ok, txt, tab]) => `<div class="chk2 ${ok ? 'ok' : ''}" data-act="tab" data-tab="${tab}"><span>${ok ? '✓' : '○'}</span>${txt}</div>`).join('')}</div>
+      ${urls.length ? `<div class="card"><h2>Share with players</h2>${urls.map(u => `<div class="row" style="margin:4px 0"><span class="code grow">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button></div>`).join('')}</div>` : ''}</div>
+      <div>${live.length ? `<div class="card live"><h2>Live now</h2>${live.map(line).join('')}</div>` : ''}<div class="card"><h2>Up next</h2>${nxt.length ? nxt.map(line).join('') : '<p class="mut">Nothing ready to play.</p>'}</div></div></div>`;
+  },
   teams(t) {
     const locked = t.generated;
     return `<div class="grid2"><div class="card"><h2>Add team</h2>
@@ -124,7 +140,8 @@ const views = {
       <label>Max teams <input type="number" min="2" style="width:80px" data-change="tfield" data-k="maxTeams" value="${t.maxTeams ?? 16}"></label>
       <label class="chk"><input type="checkbox" data-change="tfield" data-k="signupsOpen" ${t.signupsOpen ? 'checked' : ''}>Signups open</label>
       <label class="chk"><input type="checkbox" data-change="tfield" data-k="publicCodes" ${t.publicCodes ? 'checked' : ''}>Show party codes publicly</label></div></div>
-      <div class="card"><h2>Website sync</h2><div class="row"><input data-change="sfield" data-k="url" placeholder="https://your-site.com" value="${esc(S.site.url)}" style="width:300px">
+      ${D ? hostCard() : ''}
+      <div class="card"><h2>${D ? 'Or use an online server' : 'Website sync'}</h2><div class="row"><input data-change="sfield" data-k="url" placeholder="https://your-site.com" value="${esc(S.site.url)}" style="width:300px">
       <input type="password" data-change="sfield" data-k="key" placeholder="Admin key" value="${esc(S.site.key)}">
       <label class="chk"><input type="checkbox" data-change="sfield" data-k="auto" ${S.site.auto ? 'checked' : ''}>Auto-sync</label>
       <button class="btn red" data-act="pushNow">Sync now</button></div><p class="mut">Pushes teams, bracket, live scores and vetoes to your site on every change.</p></div>
@@ -132,6 +149,18 @@ const views = {
       <button class="btn" data-act="delT" style="color:var(--red)">Delete this tournament</button></div><input type="file" id="file" accept=".json" hidden></div>`;
   }
 };
+function hostCard() {
+  const h = hostInfo || { running: false, port: 3000, urls: [], autostart: false };
+  return `<div class="card"><h2>Host on my network</h2>
+    ${h.running ? `<p><span class="tag done">● Running</span> Players on your Wi-Fi/LAN can open:</p>
+      ${[`http://localhost:${h.port}`, ...h.urls].map(u => `<div class="row" style="margin:4px 0"><span class="code grow">${esc(u)}</span><button class="btn sm" data-act="copyText" data-v="${esc(u)}">Copy</button></div>`).join('')}
+      <div class="sp"></div><button class="btn" data-act="hostStop">Stop hosting</button>`
+    : `<div class="row"><label>Port <input type="number" id="hp" value="${h.port}" style="width:90px"></label><button class="btn red" data-act="hostStart">Start hosting</button></div>
+      <p class="mut">Runs the public site inside this app. Your bracket, live scores and signups are served from this computer.</p>`}
+    <label class="chk" style="margin-top:8px"><input type="checkbox" data-change="hostauto" ${h.autostart ? 'checked' : ''}>Start hosting automatically when the app opens</label>
+    <p class="mut">Keep this computer on while players use the site. The first time, allow the app through the firewall (private networks). To reach it from the internet, use a tunnel such as Cloudflare Tunnel or Tailscale Funnel, or forward the port on your router.</p>
+    <button class="btn sm" data-act="openData">Open data folder</button></div>`;
+}
 function matchCard(t, m) {
   const row = s => { const win = m.winner && m.winner === m[s]; const lose = m.winner && !win && m[s]; return `<div class="t ${win ? 'w' : lose ? 'l' : ''}"><span>${esc(label(t, m, s))}</span><b>${m.bye ? '' : esc(m[s === 'a' ? 'sa' : 'sb'])}</b></div>`; };
   return `<div class="m" data-act="open" data-id="${m.id}">${row('a')}${row('b')}<div class="f"><span>${m.live ? '<b style="color:var(--red)">● LIVE</b> ' : ''}${m.code ? '🔑 ' + esc(m.code) : ''}</span><span>${m.time ? esc(m.time.replace('T', ' ')) : ''}</span></div></div>`;
@@ -143,7 +172,7 @@ function render() {
   $('#sel').style.display = t ? '' : 'none';
   $('#tabs').style.display = t ? '' : 'none';
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
-  $('#main').innerHTML = t ? views[S.tab](t) : '<div class="empty"><h2>No tournaments yet</h2><p>Create one to manage teams, brackets, party codes and map vetoes.</p></div>';
+  $('#main').innerHTML = t ? (views[S.tab] || views.overview)(t) : '<div class="empty"><h2>No tournaments yet</h2><p>Create one to manage teams, brackets, party codes and map vetoes.</p></div>';
   renderModal();
   save();
 }
@@ -193,7 +222,7 @@ const actions = {
   newT: () => formDialog('New tournament', `<div class="row"><input name="n" placeholder="Tournament name" style="flex:1" autofocus>
     <label>Default <select name="bo"><option value="1">BO1</option><option value="3">BO3</option></select></label><label>Final <select name="fbo"><option value="1">BO1</option><option value="3" selected>BO3</option><option value="5">BO5</option></select></label></div>`, d => {
     const f = d.querySelector('form'), t = { id: uid(), name: f.n.value.trim() || 'Untitled tournament', bo: +f.bo.value, finalsBo: +f.fbo.value, teams: [], matches: [], generated: false, pool: DEFAULT_POOL.slice(), signupsOpen: false, maxTeams: 16, description: '', startDate: '', publicCodes: false };
-    S.list.push(t); S.cur = t.id; S.tab = 'teams'; render();
+    S.list.push(t); S.cur = t.id; S.tab = 'overview'; render();
   }),
   addTeam: () => { const n = $('#tn').value.trim(); if (!n) return toast('Enter a team name'); cur().teams.push({ id: uid(), name: n, players: $('#tp').value.trim() }); render(); $('#tn').focus(); },
   bulk: () => formDialog('Bulk add teams', '<p class="mut">One team name per line.</p><textarea name="b" style="height:220px"></textarea>', d => {
@@ -201,7 +230,8 @@ const actions = {
   shuffle: () => { const a = cur().teams; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } render(); },
   up: d => { const a = cur().teams, i = +d.i; if (i > 0) { [a[i], a[i - 1]] = [a[i - 1], a[i]]; render(); } },
   down: d => { const a = cur().teams, i = +d.i; if (i < a.length - 1) { [a[i], a[i + 1]] = [a[i + 1], a[i]]; render(); } },
-  delTeam: d => { cur().teams.splice(+d.i, 1); render(); },
+  delTeam: d => { const x = cur().teams[+d.i]; if (x && confirm('Remove team "' + x.name + '"?')) { cur().teams.splice(+d.i, 1); render(); } },
+  copyText: d => copy(d.v),
   gen: () => { generate(cur()); S.tab = 'bracket'; render(); },
   reset: () => { if (confirm('Reset bracket? All results, codes and vetoes will be lost.')) { const t = cur(); t.matches = []; t.generated = false; render(); } },
   open: d => { modal = d.id; renderModal(); },
@@ -224,6 +254,9 @@ const actions = {
   liveScore: d => { const m = M(d.id); m.sa = parseInt($('#sa').value) || 0; m.sb = parseInt($('#sb').value) || 0; m.live = true; render(); toast('Live score updated'); },
   endLive: d => { M(d.id).live = false; render(); },
   pushNow: () => pushNow(),
+  hostStart: async () => { const r = await D.hostStart({ port: +($('#hp')?.value) || undefined }); hostInfo = r; if (!r.ok) return (toast(r.error), render()); S.site = { url: 'http://localhost:' + r.port, key: r.key, auto: true, local: true }; render(); pushNow(); },
+  hostStop: async () => { hostInfo = await D.hostStop(); if (S.site.local) S.site = { url: '', key: '', auto: true }; setSync(''); render(); },
+  openData: () => D.openFolder(),
   fetchSignups: async () => { try { pending = await api('/api/signups'); render(); toast(pending.length + ' signups'); } catch (e) { toast('Failed: ' + e.message); } },
   acceptSignup: async d => { const x = pending.find(s => s.id === d.id), t = cur(); if (!x || t.generated) return; t.teams.push({ id: uid(), name: x.team, players: x.players }); pending = pending.filter(s => s.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
   rejectSignup: async d => { pending = pending.filter(s => s.id !== d.id); render(); try { await api('/api/signups/' + d.id, { method: 'DELETE' }); } catch {} },
@@ -235,6 +268,7 @@ const changes = {
   pool: el => { const t = cur(); t.pool = S.allMaps.filter(m => m === el.dataset.map ? el.checked : t.pool.includes(m)); render(); },
   tfield: el => { const t = cur(); t[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; render(); },
   sfield: el => { S.site[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; render(); },
+  hostauto: async el => { hostInfo = await D.hostSet({ autostart: el.checked }); },
   rename: el => { cur().name = el.value.trim() || cur().name; render(); },
   bo: el => { cur().bo = +el.value; render(); },
   fbo: el => { cur().finalsBo = +el.value; render(); }
@@ -247,3 +281,11 @@ document.addEventListener('change', e => {
 });
 $('#dlg').addEventListener('close', () => { if (modal) { modal = null; render(); } });
 render();
+schedulePush();
+(async () => {
+  if (!D) return;
+  hostInfo = await D.hostStatus();
+  if (hostInfo.autostart && !hostInfo.running) hostInfo = await D.hostStart();
+  if (hostInfo.running) { S.site = { url: 'http://localhost:' + hostInfo.port, key: hostInfo.key, auto: true, local: true }; pushNow(); }
+  render();
+})();

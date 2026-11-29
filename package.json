@@ -1,7 +1,7 @@
 {
   "name": "valorant-organizer",
   "productName": "Valorant Tournament Organizer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Organise Valorant tournaments: teams, brackets, party codes, map vetoes.",
   "main": "main.js",
   "author": "Valorant Organizer",
@@ -16,7 +16,12 @@
     "productName": "Valorant Tournament Organizer",
     "files": [
       "main.js",
+      "preload.js",
+      "build/icon.png",
       "src/**/*",
+      "server/server.js",
+      "server/package.json",
+      "server/public/**/*",
       "package.json"
     ],
     "mac": {
@@ -46,6 +51,10 @@
           ]
         }
       ]
+    },
+    "icon": "build/icon.png",
+    "directories": {
+      "buildResources": "build"
     }
   },
   "devDependencies": {
