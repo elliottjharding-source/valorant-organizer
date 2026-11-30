@@ -18,7 +18,9 @@
   const mapSites = n => (MAPS[n] ? MAPS[n].s : 2);
   const rankPill = r => `<span class="pill rk-${E(String(r || 'Unranked').toLowerCase())}">${E(r || 'Unranked')}</span>`;
   const rolePill = r => `<span class="pill role-${E(String(r || 'Flex').toLowerCase())}">${E(r || 'Flex')}</span>`;
-  const trackerUrl = id => { const m = /^(.+)#([A-Za-z0-9]+)$/.exec(String(id || '')); return m ? `https://tracker.gg/valorant/profile/riot/${encodeURIComponent(m[1])}%23${encodeURIComponent(m[2])}/overview` : ''; };
+  // tracker.gg profile for a Riot ID like "Name#TAG" ('' if it isn't one)
+  const trackerUrl = id => /^[^#]+#[^#]+$/.test(String(id || '').trim()) ? 'https://tracker.gg/valorant/profile/riot/' + encodeURIComponent(String(id).trim()) + '/overview' : '';
+  const trackerLink = id => { const u = trackerUrl(id); return u ? ` <a href="${E(u)}" target="_blank" rel="noopener noreferrer" title="Check rank on tracker.gg" style="font-size:12px;opacity:.75;white-space:nowrap">tracker.gg ↗</a>` : ''; };
   const f1 = v => (Math.round(v * 100) / 100).toFixed(2);
 
   function playerStats(t) {
@@ -218,5 +220,5 @@
     const ag = best(ps, o => Object.keys(o.agents).length); if (ag && Object.keys(ag.agents).length > 1) add('🎭', 'Most versatile', ag, Object.keys(ag.agents).length, 'agents played');
     return out;
   }
-  g.VT = { trackerUrl, awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
+  g.VT = { trackerUrl, trackerLink, awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
 })(window);
