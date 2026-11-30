@@ -18,6 +18,7 @@
   const mapSites = n => (MAPS[n] ? MAPS[n].s : 2);
   const rankPill = r => `<span class="pill rk-${E(String(r || 'Unranked').toLowerCase())}">${E(r || 'Unranked')}</span>`;
   const rolePill = r => `<span class="pill role-${E(String(r || 'Flex').toLowerCase())}">${E(r || 'Flex')}</span>`;
+  const trackerUrl = id => { const m = /^(.+)#([A-Za-z0-9]+)$/.exec(String(id || '')); return m ? `https://tracker.gg/valorant/profile/riot/${encodeURIComponent(m[1])}%23${encodeURIComponent(m[2])}/overview` : ''; };
   const f1 = v => (Math.round(v * 100) / 100).toFixed(2);
 
   function playerStats(t) {
@@ -66,7 +67,7 @@
   }
   function profileHtml(t, o) {
     const tile = (v, l) => `<div class="ptile"><b>${v}</b><span>${l}</span></div>`;
-    return `<div class="phead"><div class="avatar big">${E((o.p.riotId || '?')[0])}</div><div><h2 style="margin:0">${E(o.p.riotId)}</h2><div>${rankPill(o.p.rank)} ${rolePill(o.p.role)} ${o.team ? `<span class="mut">· ${E(o.team)}</span>` : ''}</div></div></div>
+    return `<div class="phead"><div class="avatar big">${E((o.p.riotId || '?')[0])}</div><div><h2 style="margin:0">${E(o.p.riotId)} ${trackerUrl(o.p.riotId) ? `<a href="${E(trackerUrl(o.p.riotId))}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:var(--grn,#3ddc97);text-decoration:none;letter-spacing:1px">tracker.gg ↗</a>` : ''}</h2><div>${rankPill(o.p.rank)} ${rolePill(o.p.role)} ${o.team ? `<span class="mut">· ${E(o.team)}</span>` : ''}</div></div></div>
       <div class="ptiles">${tile(o.matches, 'Maps')}${tile(o.w + '–' + o.l, 'Record')}${tile(f1(o.kd), 'K/D')}${tile(f1(o.kda), 'KDA')}${tile(o.acs == null ? '—' : Math.round(o.acs), 'Avg ACS')}${tile(E(o.top[0] || '—'), 'Top agent')}</div>
       <h3>Match log</h3>${o.log.length ? `<div class="tscroll"><table class="stt"><tr><th>Opponent</th><th>Result</th><th>Agent</th><th>K</th><th>D</th><th>A</th><th>ACS</th></tr>${o.log.map(l => `<tr><td>${E(l.opp || '—')}</td><td>${l.won == null ? '—' : `<span class="pill ${l.won ? 'pill-on' : ''}">${l.won ? 'W' : 'L'}</span> ${E(l.score)}`}</td><td>${E(l.s.agent || '—')}</td><td>${l.k}</td><td>${l.d}</td><td>${l.a}</td><td>${l.s.acs === '' || l.s.acs == null ? '—' : E(l.s.acs)}</td></tr>`).join('')}</table></div>` : '<p class="mut">No matches recorded yet.</p>'}`;
   }
@@ -89,7 +90,7 @@
   const seedOrder = n => { let o = [1]; while (o.length < n) { const m = o.length * 2 + 1; o = o.flatMap(x => [x, m - x]); } return o; };
   const fmtOf = t => (t.format === 'double' ? 'double' : t.format === 'rr' ? 'rr' : 'single');
   const FORMATS = { single: 'Single elimination', double: 'Double elimination', rr: 'Round robin' };
-  const rkVal = p => Math.max(0, RANKS.indexOf(p.rank));
+  const rkVal = p => Math.max(0, RANKS.indexOf(p.verifiedRank || p.rank));
   function applySeeding(t) {
     if (t.seeding === 'rank') { const avg = tm => { const ms = (t.players || []).filter(p => p.teamId === tm.id); return ms.length ? ms.reduce((a, p) => a + rkVal(p), 0) / ms.length : 0; }; t.teams.sort((x, y) => avg(y) - avg(x)); }
     else if (t.seeding === 'random') { for (let i = t.teams.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [t.teams[i], t.teams[j]] = [t.teams[j], t.teams[i]]; } }
@@ -217,5 +218,5 @@
     const ag = best(ps, o => Object.keys(o.agents).length); if (ag && Object.keys(ag.agents).length > 1) add('🎭', 'Most versatile', ag, Object.keys(ag.agents).length, 'agents played');
     return out;
   }
-  g.VT = { awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
+  g.VT = { trackerUrl, awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
 })(window);

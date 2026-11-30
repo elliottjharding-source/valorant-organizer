@@ -3,6 +3,7 @@
 // Run standalone (node server.js) or embedded in the desktop app (require + createServer).
 const { createDiscord } = require('./discord.js');
 const { createVeto } = require('./veto.js');
+const tracker = require('./tracker.js');
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
 
 const str = (v, n) => String(v ?? '').slice(0, n);
@@ -126,6 +127,12 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         const day = new Date().toISOString().slice(0, 10), bd = path.join(dataDir, 'backups'), bf = path.join(bd, day + '.json');
         try { fs.mkdirSync(bd, { recursive: true }); if (!fs.existsSync(bf)) { fs.writeFileSync(bf, body); const all = fs.readdirSync(bd).sort(); all.slice(0, Math.max(0, all.length - 14)).forEach(f => fs.unlinkSync(path.join(bd, f))); } } catch {}
         return json(200, { ok: true });
+      }
+      if (p === '/api/admin/lookup/status' && req.method === 'GET') { if (!admin()) return; return json(200, { configured: tracker.configured() }); }
+      if (p === '/api/admin/lookup' && req.method === 'POST') {
+        if (!admin()) return;
+        try { const b = JSON.parse(await readBody(req, 1e3)); return json(200, await tracker.lookup(b.riotId)); }
+        catch (e) { return json(e.code && e.code < 600 ? e.code : 502, { error: e.message }); }
       }
       if (p === '/api/admin/storage' && req.method === 'GET') {
         if (!admin()) return;

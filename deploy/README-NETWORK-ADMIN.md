@@ -10,7 +10,7 @@ It is one container, listens on one port, and stores everything in one folder.
 | Server | Any Linux host with Docker + Docker Compose v2 (or Node 18+ for the no-Docker option). 1 vCPU, 512 MB RAM, 1 GB disk is plenty. |
 | DNS | One name, e.g. `tournaments.yourclub.org`, pointing at the server's public IP. |
 | Inbound | **TCP 80 and 443** from the internet to the server (80 is only used for the certificate and redirect). |
-| Outbound (HTTPS/443) | `discord.com` (Discord bot/login), `valorant-api.com` and `media.valorant-api.com` (official map artwork), `acme-v02.api.letsencrypt.org` (certificates). If egress is filtered, allow only these. |
+| Outbound (HTTPS/443) | `discord.com` (Discord bot/login), `valorant-api.com` and `media.valorant-api.com` (official map artwork), `api.henrikdev.xyz` (optional: player rank lookup, only if `HENRIK_API_KEY` is set), `acme-v02.api.letsencrypt.org` (certificates). If egress is filtered, allow only these. |
 | Not needed | No database, no SMTP, no inbound ports other than 80/443. The app itself is never exposed directly — only the proxy is. |
 
 ## 2. Install (Docker — recommended, ~10 minutes)

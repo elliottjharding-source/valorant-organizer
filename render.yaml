@@ -24,6 +24,8 @@ services:
         sync: false
       - key: DISCORD_VERIFIED_ROLE_ID
         sync: false
+      - key: HENRIK_API_KEY      # optional: enables the rank lookup (free key from the HenrikDev community API)
+        sync: false
     disk:
       name: data
       mountPath: /data

@@ -78,3 +78,7 @@ All server state lives in `DATA_DIR` (tournaments, signups, Discord links, daily
 - **CSV:** export players and results; import players from a CSV (Riot ID, Discord, Rank, Role, Party).
 - **Awards:** top fragger, highest ACS, best K/D, most assists, most wins (from entered match stats) on the Players tab and in the organizer panel.
 - **Link previews:** the public link shows the tournament name and description when shared in Discord and other apps.
+
+## Player tracker info & rank verification
+- **tracker.gg links:** every player has a "tracker.gg ↗" link (admin Players tab, public team cards and player profiles). No key needed.
+- **Rank check:** tracker.gg has no public API for third-party apps (its Valorant data comes from Riot's own API, which needs an approved production key), so rank lookup goes through the community **HenrikDev API**. Get a free *Basic* key from their Discord (docs.henrikdev.xyz) and set it on the server as `HENRIK_API_KEY`. Then Players tab → **🔎 Check ranks** (rate-limited, results cached 1 h) fills each player's *verified* rank, current/peak tier, level and region. A ⚠ shows when the verified rank differs from what the player claimed; **Use verified ranks** overwrites the claimed ones. Verified ranks are used for team balancing, seeding and the public pages. This is an unofficial API: it can change or be rate-limited, and the app keeps working without it.
