@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My tournament page · Valorant OCE Tournament Maker</title>
+<link rel="stylesheet" href="/vt.css"><link rel="icon" href="/icon.png">
+<style>
+:root{--bg:#0a1118;--panel:#131f2b;--line:#26394c;--txt:#ece8e1;--mut:#8b97a3;--red:#ff4655;--grn:#3ddc97;--amb:#f5b942}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1000px 500px at 50% -10%,#1b2f44,#0a1118 70%) fixed;color:var(--txt);font:15px/1.55 Inter,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+main{max-width:760px;margin:auto;padding:20px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:18px}.top img{width:30px;height:30px;border-radius:8px}.top b{letter-spacing:2px}.top a{margin-left:auto;color:var(--mut);font-size:13px}
+.card{background:linear-gradient(180deg,var(--panel),#101a24);border:1px solid var(--line);border-radius:16px;padding:20px 22px;margin-bottom:16px}
+h1{margin:0 0 4px;font-size:30px;text-transform:uppercase;letter-spacing:1px}h2{margin:0 0 12px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#cfd8e0}.mut{color:var(--mut)}
+.pill2{display:inline-block;padding:3px 12px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;background:#ffffff14}.ok{background:#1d3a35;color:var(--grn)}.wait{background:#3a3016;color:var(--amb)}.lv{background:var(--red);color:#fff}
+.ci{border-color:var(--amb);background:linear-gradient(90deg,#f5b94222,var(--panel))}.ci.done{border-color:var(--grn);background:linear-gradient(90deg,#3ddc9722,var(--panel))}
+.big{display:block;width:100%;padding:18px;border:0;border-radius:12px;background:var(--red);color:#fff;font:inherit;font-size:20px;font-weight:900;letter-spacing:2px;text-transform:uppercase;cursor:pointer;margin-top:12px}.big:hover{background:#ff5d6a}.big:disabled{opacity:.5}
+.mt{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #ffffff10;flex-wrap:wrap}.mt:last-child{border:0}.mt .n{flex:1;min-width:180px}.mt .n b{font-size:17px}.mt small{display:block;color:var(--mut)}
+.btn{display:inline-flex;align-items:center;gap:6px;background:#1a2938;color:var(--txt);border:1px solid var(--line);padding:6px 12px;border-radius:8px;font:inherit;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer}.btn:hover{border-color:#5b7088}.btn.red{background:var(--red);border-color:var(--red);color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{display:inline-flex;gap:6px;align-items:center;background:#0f1923;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:13px}
+.lg{width:44px;height:44px;border-radius:10px;object-fit:contain}.ini{display:inline-flex;align-items:center;justify-content:center;background:var(--c,#33475a);color:#04121c;font-weight:900}
+.err{color:var(--red);font-weight:700}.empty{text-align:center;padding:80px 20px;color:var(--mut)}
+</style></head><body><main id="app"><div class="empty">Loading…</div></main>
+<div id="toast" style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1d3a35;color:#3ddc97;padding:9px 18px;border-radius:8px;font-weight:700;opacity:0;transition:.2s;pointer-events:none"></div>
+<script src="/vt.js"></script>
+<script>
+const K=new URLSearchParams(location.search).get('k')||'',E=VT.E,$=s=>document.querySelector(s);
+let D=null,err='',busy=false;
+const toast=(m,bad)=>{const t=$('#toast');t.textContent=m;t.style.color=bad?'#ff4655':'#3ddc97';t.style.background=bad?'#3a1c22':'#1d3a35';t.style.opacity=1;setTimeout(()=>t.style.opacity=0,2400)};
+async function load(){try{const r=await fetch('/api/me?k='+encodeURIComponent(K));const j=await r.json();if(!r.ok){D=null;err=j.error||'Not found'}else{D=j;err=''}}catch{err='Could not reach the server.'}render()}
+async function checkin(){if(busy)return;busy=true;try{const r=await fetch('/api/me/checkin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:K})});const j=await r.json();if(!r.ok)toast(j.error||'Error',true);else toast('Checked in ✓')}finally{busy=false;load()}}
+const tz=()=>VT.okTz((D&&D.tournament.tz)||VT.DEF_TZ),fmt=ms=>VT.fmtTz(ms,tz());
+function render(){const a=$('#app');
+  if(!D){a.innerHTML=`<div class="empty"><h2>${E(err||'Loading…')}</h2>${err?'<p>Use the link you were shown when you signed up. You can also find your team on the <a href="/" style="color:var(--red)">tournament page</a>.</p>':''}</div>`;return}
+  const c=D.checkin,t=D.tournament,now=Date.now(),st=D.status==='confirmed'?['Confirmed','ok']:D.status==='waitlist'?['Waitlist','wait']:['Signed up — awaiting confirmation','wait'];
+  let ci='';
+  if(c.configured){
+    if(c.done)ci=`<div class="card ci done"><h2>Check-in</h2><b style="font-size:20px;color:var(--grn)">✓ You're checked in</b><div class="mut">${E(fmt(c.done))}</div>${D.status==='waitlist'?'<p class="mut" style="margin:8px 0 0">You\'re on stand-by and will be added if a spot opens up.</p>':''}</div>`;
+    else if(c.open)ci=`<div class="card ci"><h2>Check-in is open</h2><div>Confirm you're playing${c.to?` before <b>${E(fmt(c.to))}</b>`:''}. ${D.status==='waitlist'?'Waitlisted players must check in to be considered for a spot.':'Players who don\'t check in may be removed to make room.'}</div><button class="big" id="cib">Check me in</button></div>`;
+    else if(now<c.from)ci=`<div class="card ci"><h2>Check-in</h2>Opens <b>${E(fmt(c.from))}</b>. Come back to this page then.</div>`;
+    else ci=`<div class="card ci"><h2>Check-in</h2><span class="err">Check-in closed${c.to?' at '+E(fmt(c.to)):''}.</span> ${D.status==='waitlist'?'':'Contact the organiser if you still want to play.'}</div>`;
+  }
+  const tm=D.team,lg=tm?(tm.logo?`<img class="lg" src="${E(tm.logo)}" alt="" onerror="this.style.display='none'">`:`<span class="lg ini" style="--c:${/^#[0-9a-f]{6}$/i.test(tm.color)?tm.color:'#4aa8ff'}">${E(tm.name.slice(0,2).toUpperCase())}</span>`):'';
+  const teamCard=D.status==='confirmed'?(tm?`<div class="card"><h2>Your team</h2><div style="display:flex;align-items:center;gap:14px;margin-bottom:12px">${lg}<b style="font-size:22px">${E(tm.name)}</b></div><div class="chips">${tm.mates.map(m=>`<span class="chip">${E(m.riotId)} ${VT.rolePill(m.role)}</span>`).join('')}</div></div>`:'<div class="card"><h2>Your team</h2><span class="mut">You\'re confirmed. Teams haven\'t been announced yet — check back soon.</span></div>'):'';
+  const ml=D.matches.length?`<div class="card"><h2>Your matches</h2>${D.matches.map(m=>{const ms=m.time?VT.parseTz(m.time,tz()):NaN,ics=!isNaN(ms)&&!m.done?'data:text/calendar;charset=utf-8,'+encodeURIComponent(VT.ics(`${tm.name} vs ${m.opponent} · ${t.name}`,ms,60,m.round,location.origin+'/')):'';
+    return `<div class="mt"><div class="n"><b>vs ${E(m.opponent)}</b><small>${E(m.round)}${m.time?' · '+E(VT.when(m.time,tz())):''}</small></div>${m.live?'<span class="pill2 lv">● Live</span>':m.done?`<span class="pill2 ${m.won?'ok':''}">${m.won?'Won':'Lost'} ${E(m.score)}</span>`:''}${m.veto&&!m.done?`<a class="btn red" href="/veto.html?m=${E(m.id)}">Map veto</a>`:''}${ics?`<a class="btn" download="match.ics" href="${ics}">📅 Calendar</a>`:''}</div>`}).join('')}<p class="mut" style="margin:10px 0 0;font-size:13px">Captains get their private veto link by Discord. Everyone can watch the public veto page.</p></div>`:'';
+  a.innerHTML=`<div class="top"><img src="/icon.png" alt=""><b>MY PAGE</b><a href="/">Tournament page →</a></div>
+   <div class="card"><h1>${E(D.riotId)}</h1><div class="mut" style="margin-bottom:10px">${E(t.name)}${t.startDate?' · starts '+E(VT.when(t.startDate,tz())):''}</div><span class="pill2 ${st[1]}">${st[0]}</span>${D.status==='pending'?'<p class="mut" style="margin:10px 0 0">The organiser confirms players and builds the teams. This page updates automatically.</p>':''}</div>
+   ${ci}${teamCard}${ml}<p class="mut" style="font-size:12px;text-align:center">This link is private to you — don't share it. Bookmark it to check in and find your matches.</p>`;
+  const b=$('#cib');if(b)b.onclick=checkin;}
+load();new EventSource('/api/events').addEventListener('update',load);setInterval(load,30000);
+</script></body></html>

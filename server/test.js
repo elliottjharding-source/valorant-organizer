@@ -65,9 +65,9 @@ test('signup validation, honeypot, duplicates and party cap', async () => {
   for (let i = 0; i < 5; i++) assert.equal((await post('/api/signups', { ...ok, riotId: `Squad${i}#S${i}x`, party: 'Squad' }))[0], 200);
   const [s6, b6] = await post('/api/signups', { ...ok, riotId: 'Squad9#S9xx', party: 'squad' });
   assert.equal(s6, 400); assert.match(b6.error, /5 players/);
-  // full tournament (maxPlayers 7: 1 published + 6 pending)
+  // over capacity (maxPlayers 7: 1 published + 6 pending) → waitlist, not a rejection
   const [sf, bf] = await post('/api/signups', { ...ok, riotId: 'Late#LATE' });
-  assert.equal(sf, 400); assert.match(bf.error, /full/i);
+  assert.equal(sf, 200); assert.equal(bf.waitlist, true); assert.equal(bf.position, 1);
   for (const s of list) await J('/api/signups/' + s.id, { method: 'DELETE', headers: ADM });
 });
 
@@ -232,4 +232,59 @@ test('automatic description follows the tournament settings', () => {
   const rr = V.autoDescription({ ...base, format: 'rr', signupsOpen: false, startDate: '' });
   assert.match(rr, /round robin/); assert.match(rr, /All matches are best of 1/); assert.doesNotMatch(rr, /Starts/); assert.match(rr, /Signups are not open yet/);
   assert.match(V.autoDescription(base, { discord: true }), /team role/);
+});
+
+test('player page: personal token, check-in window, waitlist and privacy', async () => {
+  const now = Date.now(), org = path.join(dir, 'organizer.json');
+  await publish([{ id: 'tc', name: 'Checkin Cup', signupsOpen: true, maxPlayers: 2, waitlist: true, checkin: { from: now - 60000, to: now + 3600e3 },
+    teams: [{ id: 'ta', name: 'Alpha' }, { id: 'tb', name: 'Bravo' }], players: [], matches: [{ id: 'mc1', r: 0, i: 0, a: 'ta', b: 'tb', time: '2026-12-01T19:00', teamVeto: true }] }]);
+  const s1 = await post('/api/signups', { tid: 'tc', riotId: 'First#AAAA', discord: 'd1', party: '' }), s2 = await post('/api/signups', { tid: 'tc', riotId: 'Second#BBBB', discord: 'd2' }), s3 = await post('/api/signups', { tid: 'tc', riotId: 'Third#CCCC', discord: 'd3' });
+  assert.equal(s1[0], 200); assert.ok(s1[1].me && s1[1].me.length >= 10, 'signup returns a personal token'); assert.equal(s1[1].waitlist, false);
+  assert.equal(s3[0], 200, 'over capacity goes to the waitlist instead of being rejected'); assert.equal(s3[1].waitlist, true); assert.equal(s3[1].position, 1);
+  let [st, me] = await J('/api/me?k=' + s1[1].me);
+  assert.equal(st, 200); assert.equal(me.status, 'pending'); assert.equal(me.riotId, 'First#AAAA'); assert.equal(me.checkin.open, true); assert.equal(me.checkin.done, 0);
+  assert.equal((await J('/api/me?k=' + s3[1].me))[1].status, 'waitlist');
+  assert.equal((await J('/api/me?k=not-a-real-token-123'))[0], 404); assert.equal((await J('/api/me'))[0], 404);
+  assert.ok(!JSON.stringify(me).includes('d1'), 'the player page never exposes the Discord contact');
+  // check in (only with a valid token, only inside the window)
+  assert.equal((await post('/api/me/checkin', { k: 'nope-nope-nope-1' }))[0], 404);
+  assert.equal((await post('/api/me/checkin', { k: s1[1].me }))[0], 200);
+  assert.ok((await J('/api/me?k=' + s1[1].me))[1].checkin.done > 0);
+  assert.ok((await J('/api/admin/checkins', { headers: ADM }))[1][s1[1].me] > 0, 'organizer can read check-ins');
+  assert.equal((await J('/api/admin/checkins', { headers: { 'x-forwarded-for': '1.2.3.4' } }))[0], 401);
+  assert.ok((await J('/api/signups', { headers: ADM }))[1].find(x => x.token === s1[1].me).checkedIn > 0, 'signup list carries the check-in time for the organizer');
+  await publish([{ id: 'tc', name: 'Checkin Cup', signupsOpen: true, maxPlayers: 2, checkin: { from: now + 3600e3, to: now + 7200e3 }, teams: [], players: [], matches: [] }]);
+  assert.match((await post('/api/me/checkin', { k: s2[1].me }))[1].error, /not opened yet/);
+  await publish([{ id: 'tc', name: 'Checkin Cup', signupsOpen: true, maxPlayers: 2, checkin: { from: now - 7200e3, to: now - 3600e3 }, teams: [], players: [], matches: [] }]);
+  assert.match((await post('/api/me/checkin', { k: s2[1].me }))[1].error, /closed/);
+  // once accepted into the organizer's data, the same token shows the team and matches
+  fs.writeFileSync(org, JSON.stringify({ list: [{ id: 'tc', name: 'Checkin Cup', players: [{ id: 'p1', riotId: 'First#AAAA', token: s1[1].me, teamId: 'ta', role: 'Duelist', rank: 'Gold' }, { id: 'p2', riotId: 'Mate#1111', teamId: 'ta', role: 'Flex', rank: 'Silver', discord: 'secret-mate' }] }] }));
+  await publish([{ id: 'tc', name: 'Checkin Cup', teams: [{ id: 'ta', name: 'Alpha' }, { id: 'tb', name: 'Bravo' }], players: [{ id: 'p1', riotId: 'First#AAAA', teamId: 'ta', role: 'Duelist', rank: 'Gold' }, { id: 'p2', riotId: 'Mate#1111', teamId: 'ta', role: 'Flex', rank: 'Silver' }], matches: [{ id: 'mc1', r: 0, i: 0, a: 'ta', b: 'tb', time: '2026-12-01T19:00', teamVeto: true }] }]);
+  [st, me] = await J('/api/me?k=' + s1[1].me);
+  assert.equal(me.status, 'confirmed'); assert.equal(me.team.name, 'Alpha'); assert.deepEqual(me.team.mates.map(m => m.riotId).sort(), ['First#AAAA', 'Mate#1111']);
+  assert.equal(me.matches[0].opponent, 'Bravo'); assert.equal(me.matches[0].veto, true); assert.ok(!JSON.stringify(me).includes('secret-mate'));
+});
+
+test('waitlist can be switched off', async () => {
+  await publish([{ id: 'tw', name: 'No waitlist', signupsOpen: true, maxPlayers: 1, waitlist: false, teams: [], players: [], matches: [] }]);
+  assert.equal((await post('/api/signups', { tid: 'tw', riotId: 'One#1111', discord: 'a' }))[0], 200);
+  assert.match((await post('/api/signups', { tid: 'tw', riotId: 'Two#2222', discord: 'b' }))[1].error, /full/i);
+});
+
+test('uploaded team logos are stored as files and served; bad images are dropped', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  await publish([{ id: 'tl', name: 'Logos', teams: [{ id: 'a', name: 'A', logo: 'data:image/png;base64,' + png.toString('base64') }, { id: 'b', name: 'B', logo: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' }, { id: 'c', name: 'C', logo: 'data:image/png;base64,' + Buffer.alloc(200e3).toString('base64') }, { id: 'd', name: 'D', logo: 'https://example.com/l.png' }], players: [], matches: [] }]);
+  const t = (await J('/api/state'))[1].tournaments.find(x => x.id === 'tl');
+  assert.match(t.teams[0].logo, /^\/api\/logo\/[a-f0-9]{40}\.png$/, 'uploaded PNG becomes a served file'); assert.equal(t.teams[1].logo, '', 'SVG uploads are refused'); assert.equal(t.teams[2].logo, '', 'oversized images are refused'); assert.equal(t.teams[3].logo, 'https://example.com/l.png');
+  const r = await fetch(B + t.teams[0].logo); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png'); assert.match(r.headers.get('cache-control'), /immutable/); assert.deepEqual(Buffer.from(await r.arrayBuffer()), png);
+  assert.equal((await fetch(B + '/api/logo/../../server.js')).status, 404); assert.equal((await fetch(B + '/api/logo/' + 'a'.repeat(40) + '.png')).status, 404);
+});
+
+test('news, rules, prizes and sponsors are sanitised; link previews carry the tournament name', async () => {
+  await publish([{ id: 'tn', name: 'Preview <b>Cup</b>', description: 'A "great" event', rules: 'No cheating', prizes: '$100', teams: [], players: [], matches: [],
+    news: [{ id: 'n1', at: 5, title: 'Hello', body: 'World' }], sponsors: [{ name: 'Acme', url: 'javascript:alert(1)', logo: 'https://x.test/l.png' }, { name: 'Ok', url: 'https://ok.test', logo: '' }] }]);
+  const t = (await J('/api/state'))[1].tournaments[0];
+  assert.equal(t.rules, 'No cheating'); assert.equal(t.news[0].title, 'Hello'); assert.equal(t.sponsors[0].url, '', 'unsafe sponsor URLs dropped'); assert.equal(t.sponsors[1].url, 'https://ok.test');
+  const html = await (await fetch(B + '/')).text();
+  assert.match(html, /<meta property="og:title" content="Preview &lt;b&gt;Cup&lt;\/b&gt; · Valorant OCE Tournament">/); assert.match(html, /og:description" content="A &quot;great&quot; event"/); assert.ok(!html.includes('<b>Cup</b>'), 'tournament names are escaped in the meta tags');
 });

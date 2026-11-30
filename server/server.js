@@ -20,15 +20,18 @@ function lanAddresses() {
 }
 
 const okTz = tz => { try { new Intl.DateTimeFormat('en', { timeZone: String(tz) }); return String(tz); } catch { return 'Australia/Sydney'; } };
-function sanitize(body) {
+function sanitize(body, mkLogo) {
   const out = [];
   for (const t of (Array.isArray(body.tournaments) ? body.tournaments : []).slice(0, 50)) {
     out.push({
       id: str(t.id, 20), name: str(t.name, 100), bo: +t.bo || 1, finalsBo: +t.finalsBo || 1,
       tz: okTz(t.tz), format: ['single', 'double', 'rr'].includes(t.format) ? t.format : 'single', signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
       players: (t.players || []).slice(0, 1000).map(x => ({ id: str(x.id, 20), riotId: str(x.riotId, 40), rank: RANKS.includes(x.rank) ? x.rank : 'Unranked', role: ROLES.includes(x.role) ? x.role : 'Flex', agent: str(x.agent, 20), party: str(x.party, 40), teamId: x.teamId ? str(x.teamId, 20) : null })), description: str(t.description, 4000), startDate: str(t.startDate, 40),
+      rules: str(t.rules, 4000), prizes: str(t.prizes, 1500), waitlist: t.waitlist !== false, checkin: { from: +(t.checkin && t.checkin.from) || 0, to: +(t.checkin && t.checkin.to) || 0 },
+      news: (Array.isArray(t.news) ? t.news : []).slice(0, 20).map(n => ({ id: str(n.id, 20), at: +n.at || 0, title: str(n.title, 120), body: str(n.body, 1500) })),
+      sponsors: (Array.isArray(t.sponsors) ? t.sponsors : []).slice(0, 12).map(x => ({ name: str(x.name, 60), url: /^https?:\/\/[^\s"'<>]{1,300}$/.test(x.url || '') ? x.url : '', logo: /^https?:\/\/[^\s"'<>]{1,300}$/.test(x.logo || '') ? x.logo : '' })),
       scene: SCENES.includes(t.scene) ? t.scene : 'auto', scenePlayer: str(t.scenePlayer, 20), casters: str(t.casters, 120), ticker: str(t.ticker, 240), featured: str(t.featured, 20),
-      teams: (t.teams || []).slice(0, 256).map(x => ({ id: str(x.id, 20), name: str(x.name, 60), players: str(x.players, 600), logo: /^https?:\/\/[^\s"'<>]{1,300}$/.test(x.logo || '') ? x.logo : '', color: /^#[0-9a-fA-F]{6}$/.test(x.color || '') ? x.color : '' })),
+      teams: (t.teams || []).slice(0, 256).map(x => ({ id: str(x.id, 20), name: str(x.name, 60), players: str(x.players, 600), logo: mkLogo ? mkLogo(x.logo) : '', color: /^#[0-9a-fA-F]{6}$/.test(x.color || '') ? x.color : '' })),
       matches: (t.matches || []).slice(0, 600).map(m => ({
         id: str(m.id, 20), r: +m.r || 0, i: +m.i || 0, a: m.a ? str(m.a, 20) : null, b: m.b ? str(m.b, 20) : null,
         teamVeto: !!m.teamVeto, br: ['W', 'L', 'G', 'R'].includes(m.br) ? m.br : 'W', rd: +m.rd || 0, name: str(m.name, 40), dead: !!m.dead, skip: !!m.skip, reset: !!m.reset, seed: !!m.seed, ff: !!m.ff, sa: m.sa === 'FF' ? 'FF' : num(m.sa), sb: m.sb === 'FF' ? 'FF' : num(m.sb), winner: m.winner ? str(m.winner, 20) : null, bye: !!m.bye, live: !!m.live, time: str(m.time, 30),
@@ -79,6 +82,30 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
   setInterval(() => buckets.clear(), 3600e3).unref();
   const readBody = (req, max) => new Promise((res, rej) => { let b = '', n = 0; req.on('data', c => { n += c.length; if (n > max) { rej(new Error('too large')); req.destroy(); } else b += c; }); req.on('end', () => res(b)); req.on('error', rej); });
   const pub = path.join(__dirname, 'public');
+  // team logos: http(s) URLs pass through; uploaded images (data: URLs from the organizer panel) are stored as files and served from /api/logo/<hash>
+  const LOGOS = path.join(dataDir, 'logos'); try { fs.mkdirSync(LOGOS, { recursive: true }); } catch {}
+  const mkLogo = v => {
+    v = String(v || '');
+    if (/^https?:\/\/[^\s"'<>]{1,300}$/.test(v)) return v;
+    const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(v); if (!m) return '';
+    const buf = Buffer.from(m[2], 'base64'); if (!buf.length || buf.length > 150e3) return '';
+    const name = crypto.createHash('sha1').update(buf).digest('hex') + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]), f = path.join(LOGOS, name);
+    try { if (!fs.existsSync(f)) fs.writeFileSync(f, buf); } catch { return ''; }
+    return '/api/logo/' + name;
+  };
+  // player check-ins: token -> timestamp (the organizer panel mirrors these into the players)
+  const CHECKINS = path.join(dataDir, 'checkins.json'); let checkins = {}; try { checkins = JSON.parse(fs.readFileSync(CHECKINS, 'utf8')) || {}; } catch {}
+  const saveCheckins = () => { fs.writeFileSync(CHECKINS + '.tmp', JSON.stringify(checkins)); fs.renameSync(CHECKINS + '.tmp', CHECKINS); };
+  const readOrg = () => { try { return JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')) || { list: [] }; } catch { return { list: [] }; } };
+  // find a player's token in pending signups or in the organizer's players
+  function whoIs(token) {
+    if (!token || typeof token !== 'string' || token.length < 10) return null;
+    // a player already accepted into the organizer's data wins over their (not-yet-deleted) pending signup
+    for (const ot of readOrg().list || []) { const pl = (ot.players || []).find(x => x.token && x.token === token); if (pl) { const t = db.tournaments.find(q => q.id === ot.id); if (t) return { kind: 'player', t, pl, ot, riotId: pl.riotId }; } }
+    const sg = db.signups.find(x => x.token && x.token === token);
+    if (sg) { const t = db.tournaments.find(q => q.id === sg.tid); return t ? { kind: 'signup', t, sg, riotId: sg.riotId } : null; }
+    return null;
+  }
   let veto = null;
   const discord = createDiscord({ dataDir, adminFile: ADMIN_FILE, secret: crypto.createHash('sha256').update('discord:' + key).digest('hex'), vetoEntry: mid => veto && veto.get(mid) });
   veto = createVeto({ dataDir, getDb: () => db, persist: () => persist(), broadcast: () => broadcast(), onDone: e => discord.announceDone(e), onCode: e => discord.announceCode(e) });
@@ -114,7 +141,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/healthz') return json(200, { ok: true });
       if (p === '/api/state' && req.method === 'GET') return json(200, { tournaments: db.tournaments, signupCounts: Object.fromEntries(db.tournaments.map(t => [t.id, db.signups.filter(s => s.tid === t.id).length])) });
       if (p === '/api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': ok\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
-      if (p === '/api/state' && req.method === 'PUT') { if (!admin()) return; db.tournaments = sanitize(JSON.parse(await readBody(req, 5e6))); veto.overlay(db.tournaments); persist(); broadcast(); return json(200, { ok: true }); }
+      if (p === '/api/state' && req.method === 'PUT') { if (!admin()) return; db.tournaments = sanitize(JSON.parse(await readBody(req, 8e6)), mkLogo); veto.overlay(db.tournaments); persist(); broadcast(); return json(200, { ok: true }); }
       if (p === '/api/signups' && req.method === 'POST') {
         if (over('signup', ip, 40, 3600e3)) return json(429, { error: 'Too many signups, try again later.' });
         const b = JSON.parse(await readBody(req, 10e3));
@@ -132,16 +159,60 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         const lc = riotId.toLowerCase();
         if ((t.players || []).some(x => x.riotId.toLowerCase() === lc) || db.signups.some(x => x.tid === t.id && x.riotId.toLowerCase() === lc)) return json(400, { error: 'That Riot ID is already signed up.' });
         if (party) { const pk = party.toLowerCase(); if ((t.players || []).filter(x => (x.party || '').toLowerCase() === pk).length + db.signups.filter(x => x.tid === t.id && (x.party || '').toLowerCase() === pk).length >= 5) return json(400, { error: 'That party already has 5 players.' }); }
-        if ((t.players || []).length + db.signups.filter(x => x.tid === t.id).length >= (t.maxPlayers || 50)) return json(400, { error: 'Signups are full.' });
-        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord: discordName, discordId: dv ? dv.id : '', rank, role, agent, note, party, teamName, at: Date.now() }); persist(); broadcast();
-        return json(200, { ok: true });
+        const taken = (t.players || []).length + db.signups.filter(x => x.tid === t.id).length, cap = t.maxPlayers || 50;
+        let waitlist = false;
+        if (taken >= cap) { if (t.waitlist === false || taken >= cap + 20) return json(400, { error: 'Signups are full.' }); waitlist = true; }
+        const token = crypto.randomBytes(12).toString('base64url');
+        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord: discordName, discordId: dv ? dv.id : '', rank, role, agent, note, party, teamName, token, waitlist, at: Date.now() }); persist(); broadcast();
+        return json(200, { ok: true, me: token, waitlist, position: waitlist ? taken - cap + 1 : 0 });
       }
-      if (p === '/api/signups' && req.method === 'GET') { if (!admin()) return; return json(200, db.signups); }
+      if (p === '/api/signups' && req.method === 'GET') { if (!admin()) return; return json(200, db.signups.map(x => ({ ...x, checkedIn: checkins[x.token] || 0 }))); }
+      if (p === '/api/admin/checkins' && req.method === 'GET') { if (!admin()) return; return json(200, checkins); }
       if (p.startsWith('/api/signups/') && req.method === 'DELETE') { if (!admin()) return; const id = p.split('/').pop(); db.signups = db.signups.filter(s => s.id !== id); persist(); broadcast(); return json(200, { ok: true }); }
+      if (p === '/api/logo' || p.startsWith('/api/logo/')) {
+        const m = /^\/api\/logo\/([a-f0-9]{40})\.(png|jpg|webp)$/.exec(p), f = m && path.join(LOGOS, m[1] + '.' + m[2]);
+        if (!f || !fs.existsSync(f)) { res.writeHead(404); return res.end('Not found'); }
+        res.writeHead(200, { 'Content-Type': { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[m[2]], 'Cache-Control': 'public, max-age=31536000, immutable' }); return fs.createReadStream(f).pipe(res);
+      }
+      if (p === '/api/me' && req.method === 'GET') {
+        if (over('me', ip, 240, 600e3)) return json(429, { error: 'Slow down.' });
+        const w = whoIs(new URL(req.url, 'http://x').searchParams.get('k')); if (!w) return json(404, { error: 'This link is not valid (or has expired).' });
+        const t = w.t, now = Date.now(), ci = t.checkin || {}, tok = w.kind === 'signup' ? w.sg.token : w.pl.token;
+        const out = { riotId: w.riotId, tournament: { id: t.id, name: t.name, tz: t.tz, startDate: t.startDate, format: t.format }, status: w.kind === 'signup' ? (w.sg.waitlist ? 'waitlist' : 'pending') : 'confirmed',
+          checkin: { configured: !!(ci.from || ci.to), open: !!((ci.from || ci.to) && now >= (ci.from || 0) && (!ci.to || now <= ci.to)), from: ci.from || 0, to: ci.to || 0, done: checkins[tok] || 0 }, team: null, matches: [] };
+        if (w.kind === 'player' && w.pl.teamId) {
+          const team = (t.teams || []).find(x => x.id === w.pl.teamId);
+          if (team) {
+            out.team = { name: team.name, logo: team.logo || '', color: team.color || '', mates: (t.players || []).filter(x => x.teamId === team.id).map(x => ({ riotId: x.riotId, role: x.role, rank: x.rank })) };
+            const nm = id => ((t.teams || []).find(x => x.id === id) || {}).name || 'TBD';
+            out.matches = (t.matches || []).filter(m => !m.bye && !m.dead && (m.a === team.id || m.b === team.id)).sort((x, y) => x.r - y.r).map(m => ({ id: m.id, round: m.name || 'Round ' + (m.r + 1), opponent: nm(m.a === team.id ? m.b : m.a), time: m.time || '', live: !!m.live, veto: !!m.teamVeto, done: !!m.winner, won: m.winner ? m.winner === team.id : null, score: m.winner ? (m.a === team.id ? m.sa + '–' + m.sb : m.sb + '–' + m.sa) : '' }));
+          }
+        }
+        return json(200, out);
+      }
+      if (p === '/api/me/checkin' && req.method === 'POST') {
+        if (over('checkin', ip, 60, 600e3)) return json(429, { error: 'Slow down.' });
+        const b = JSON.parse(await readBody(req, 1e3)), w = whoIs(b.k); if (!w) return json(404, { error: 'This link is not valid.' });
+        const ci = w.t.checkin || {}, now = Date.now();
+        if (!(ci.from || ci.to)) return json(400, { error: 'Check-in is not set up for this tournament.' });
+        if (now < (ci.from || 0)) return json(400, { error: 'Check-in has not opened yet.' });
+        if (ci.to && now > ci.to) return json(400, { error: 'Check-in has closed.' });
+        const tok = w.kind === 'signup' ? w.sg.token : w.pl.token; checkins[tok] = now; saveCheckins(); broadcast();
+        return json(200, { ok: true, at: now });
+      }
       if (p.startsWith('/api/')) return json(404, { error: 'not found' });
       if (p === '/admin') { res.writeHead(301, { Location: '/admin/' }); return res.end(); }
       const f = path.join(pub, path.normalize(p.endsWith('/') ? p + 'index.html' : p).replace(/^(\.\.[/\\])+/, ''));
       if (!f.startsWith(pub) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end('Not found'); }
+      if (f === path.join(pub, 'index.html')) {
+        const t = db.tournaments[0], esc = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const title = t ? t.name + ' · Valorant OCE Tournament' : 'Valorant OCE Tournament Maker';
+        const desc = t ? (t.description ? t.description.replace(/\s+/g, ' ').slice(0, 200) : `${t.teams.length} teams, ${t.players.length} players. Live bracket, results and signups.`) : 'Brackets, signups, map vetoes and live results for Valorant OCE tournaments.';
+        const base = (process.env.PUBLIC_URL || '').replace(/\/+$/, '') || `${(req.headers['x-forwarded-proto'] || 'http').split(',')[0]}://${req.headers.host}`;
+        const tags = `<meta property="og:type" content="website"><meta property="og:site_name" content="Valorant OCE Tournament Maker"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:image" content="${esc(base)}/icon.png"><meta name="twitter:card" content="summary"><meta name="description" content="${esc(desc)}">`;
+        const html = fs.readFileSync(f, 'utf8').replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`).replace('</head>', tags + '</head>');
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }); return res.end(html);
+      }
       res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' }); fs.createReadStream(f).pipe(res);
     } catch (e) { if (process.env.DEBUG) console.error(e); json(400, { error: 'bad request' }); }
   });
