@@ -70,6 +70,7 @@ h2{margin:0 0 14px;font-size:13px;text-transform:uppercase;letter-spacing:2px;co
 .vchip.ban{filter:grayscale(1) brightness(.6);text-decoration:line-through}
 .code{font-family:ui-monospace,Consolas,monospace;letter-spacing:2px;font-weight:700;background:var(--bg2);padding:3px 8px;border-radius:6px;border:1px solid var(--line)}
 .tag{padding:3px 10px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;background:#ffffff12}.tag.lv{background:var(--red);color:#fff}.tag.done{background:#1d3a35;color:var(--grn)}
+.find{display:flex;gap:10px;flex-wrap:wrap}.find input{flex:1;min-width:200px}.mine{border:1px solid var(--grn);background:linear-gradient(90deg,#3ddc9718,var(--panel));border-radius:14px;padding:18px 22px;margin-bottom:18px}.mine h3{margin:0 0 6px;color:var(--grn);font-size:13px;letter-spacing:2px;text-transform:uppercase}.mine .big2{font-size:22px;font-weight:800}
 .sec{display:flex;align-items:center;gap:10px;margin:6px 0 12px;font-size:12px;letter-spacing:2px;text-transform:uppercase;font-weight:800;color:var(--mut)}.sec::after{content:"";flex:1;height:1px;background:var(--line)}
 /* teams */
 .teamgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
@@ -100,14 +101,14 @@ footer{border-top:1px solid var(--line);color:var(--mut);font-size:13px;text-ali
 <script src="/vt.js"></script>
 <script>
 const $=s=>document.querySelector(s),esc=VT.E;
-let DS={enabled:false,invite:'',user:null},D={tournaments:[],signupCounts:{}},cur=null,tab=location.hash==='#signup'?'signup':'bracket',msg='',statSort='acs',cdTimer=null;
+let FQ='',DS={enabled:false,invite:'',user:null},D={tournaments:[],signupCounts:{}},cur=null,tab=location.hash==='#signup'?'signup':'bracket',msg='',statSort='acs',cdTimer=null;
 const T=()=>D.tournaments.find(t=>t.id===cur);
 const tn=(t,id)=>t.teams.find(x=>x.id===id);
 const R=t=>Math.max(...t.matches.map(m=>m.r))+1;
 const rn=(t,r)=>{const n=R(t)-r;return n===1?'Final':n===2?'Semi-finals':n===3?'Quarter-finals':'Round '+(r+1)};
 const lab=(t,m,s)=>{const x=tn(t,m[s]);return x?x.name:(m.r===0?'BYE':'TBD')};
 const bo=(t,m)=>m.r===R(t)-1?t.finalsBo:t.bo;
-const when=s=>s?new Date(s).toLocaleString([], {weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+const TZ=t=>VT.okTz((t&&t.tz)||VT.DEF_TZ),when=(s,t)=>VT.when(s,TZ(t)),tms=(s,t)=>VT.parseTz(s,TZ(t));
 const colr=(t,id,i)=>{const c=(tn(t,id)||{}).color;return /^#[0-9a-f]{6}$/i.test(c||'')?c:(i%2?'#ff4655':'#4aa8ff')};
 const tidx=(t,id)=>t.teams.findIndex(x=>x.id===id);
 const logo=(t,id,s=32)=>{const x=tn(t,id);if(!x)return `<span class="lg ini" style="--s:${s}px;--c:#33475a">?</span>`;const ini=`<span class="lg ini" style="--s:${s}px;--c:${colr(t,id,tidx(t,id))}">${esc(x.name.slice(0,2).toUpperCase())}</span>`;return x.logo?`<img class="lg" style="--s:${s}px" src="${esc(x.logo)}" alt="" data-fb="${esc(ini)}" onerror="this.outerHTML=this.dataset.fb">`:ini};
@@ -116,9 +117,22 @@ async function load(){try{D=await (await fetch('/api/state')).json()}catch{}
   if(!T())cur=(location.hash.slice(1)&&D.tournaments.find(t=>t.id===location.hash.slice(1))?.id)||D.tournaments[0]?.id||null;render()}
 function vchips(t,m){if(!m.veto)return '';return `<div class="vchips">${m.veto.steps.filter(s=>s.map).map(s=>`<span class="vchip ${s.act==='ban'?'ban':''}" style="--g:${VT.mapBg(s.map,'wide')}" title="${s.act}">${esc(s.map)}</span>`).join('')}</div>`}
 function bcard(t,m){const row=s=>{const w=m.winner&&m.winner===m[s],l=m.winner&&!w&&m[s];return `<div class="t ${w?'w':l?'l':''}">${m[s]?logo(t,m[s],24):''}<span class="n">${esc(lab(t,m,s))}</span><b>${m.bye?'':esc(m[s==='a'?'sa':'sb'])}</b></div>`};
-  return `<div class="bm ${m.live?'lv':''}">${row('a')}${row('b')}${m.bye?'':`<div class="f"><span>${m.live?'<span class="dot"></span> LIVE':m.winner?'Final':'BO'+bo(t,m)}</span><span>${esc(when(m.time))}</span></div>`}</div>`}
+  return `<div class="bm ${m.live?'lv':''}">${row('a')}${row('b')}${m.bye?'':`<div class="f"><span>${m.live?'<span class="dot"></span> LIVE':m.winner?'Final':'BO'+bo(t,m)}</span><span>${esc(when(m.time,t))}</span></div>`}</div>`}
+function calBtn(t,m){const ms=m.time&&!m.winner&&m.a&&m.b?tms(m.time,t):NaN;if(isNaN(ms))return '';
+  const f=VT.ics(`${lab(t,m,'a')} vs ${lab(t,m,'b')} · ${t.name}`,ms,60,`${rn(t,m.r)} BO${bo(t,m)}`,location.origin+'/');
+  return `<div style="margin-top:10px"><a class="btn" style="padding:5px 12px;font-size:12px" download="match.ics" href="data:text/calendar;charset=utf-8,${encodeURIComponent(f)}">📅 Add to calendar</a></div>`}
+function findMe(t){if(!FQ.trim())return '';const q=FQ.trim().toLowerCase(),p=t.players.find(x=>x.riotId.toLowerCase()===q)||t.players.find(x=>x.riotId.toLowerCase().startsWith(q.split('#')[0])&&q.length>=3);
+  if(!p)return `<div class="card"><h2>Find my team</h2><p class="mut" style="margin:0">No player "${esc(FQ)}" in this tournament. Check the spelling (Name#TAG)${t.signupsOpen?' or <a href="#" data-t="signup" style="color:var(--red)">sign up</a>':''}.</p></div>`;
+  const team=tn(t,p.teamId);
+  if(!team)return `<div class="mine"><h3>✓ You're signed up</h3><div class="big2">${esc(p.riotId)}</div><p class="mut" style="margin:6px 0 0">You haven't been placed on a team yet. Check back soon.</p></div>`;
+  const mates=t.players.filter(x=>x.teamId===team.id),mm=t.matches.filter(m=>!m.bye&&(m.a===team.id||m.b===team.id)),next=mm.filter(m=>!m.winner&&m.a&&m.b).sort((a,b)=>a.r-b.r)[0],done=mm.filter(m=>m.winner);
+  const opp=m=>lab(t,m,m.a===team.id?'b':'a');
+  return `<div class="mine"><h3>✓ Found you</h3><div class="big2">${esc(p.riotId)} · ${esc(team.name)}</div><div class="chips" style="margin:8px 0">${mates.map(x=>`<span class="chip">${esc(x.riotId)}</span>`).join('')}</div>
+   ${next?`<div style="margin-top:6px"><b>Next:</b> vs <b>${esc(opp(next))}</b> · ${rn(t,next.r)}${next.time?` · ${esc(when(next.time,t))}`:''}${next.live?' · <span class="tag lv">LIVE</span>':''}${next.teamVeto?` · <a href="/veto.html?m=${esc(next.id)}" style="color:var(--grn)">Map veto page</a>`:''}</div>`:''}
+   ${done.length?`<div class="mut" style="margin-top:6px">Played: ${done.map(m=>`${esc(opp(m))} (${m.winner===team.id?'W':'L'} ${esc(m.a===team.id?m.sa:m.sb)}–${esc(m.a===team.id?m.sb:m.sa)})`).join(', ')}</div>`:''}
+   ${!next&&!done.length?'<p class="mut" style="margin:6px 0 0">Your first match will appear here when the bracket is set.</p>':''}</div>`}
 function mcard(t,m){const row=s=>{const w=m.winner&&m.winner===m[s],l=m.winner&&!w;return `<div class="row ${w?'w':l?'l':''}">${logo(t,m[s],30)}<span class="n">${esc(lab(t,m,s))}</span><b>${m.winner||m.live?esc(m[s==='a'?'sa':'sb']):''}</b></div>`};
-  return `<div class="mc ${m.live?'lv':''}"><div class="top"><span>${rn(t,m.r)} · BO${bo(t,m)}</span>${m.live?'<span class="tag lv">● Live</span>':m.winner?'<span class="tag done">Final</span>':`<span>${esc(when(m.time))||'TBD'}</span>`}</div>${row('a')}${row('b')}${vchips(t,m)}${m.teamVeto&&!m.winner&&m.a&&m.b?`<div style="margin-top:12px"><a class="btn" style="padding:6px 14px;font-size:13px" href="/veto.html?m=${esc(m.id)}">🗺 Map veto page</a></div>`:''}${m.code?`<div style="margin-top:12px;font-size:13px" class="mut">Party code <span class="code">${esc(m.code)}</span></div>`:''}</div>`}
+  return `<div class="mc ${m.live?'lv':''}"><div class="top"><span>${rn(t,m.r)} · BO${bo(t,m)}</span>${m.live?'<span class="tag lv">● Live</span>':m.winner?'<span class="tag done">Final</span>':`<span>${esc(when(m.time,t))||'TBD'}</span>`}</div>${row('a')}${row('b')}${vchips(t,m)}${m.teamVeto&&!m.winner&&m.a&&m.b?`<div style="margin-top:12px"><a class="btn" style="padding:6px 14px;font-size:13px" href="/veto.html?m=${esc(m.id)}">🗺 Map veto page</a></div>`:''}${calBtn(t,m)}${m.code?`<div style="margin-top:12px;font-size:13px" class="mut">Party code <span class="code">${esc(m.code)}</span></div>`:''}</div>`}
 const tabs={
  bracket(t){if(!t.matches.length)return '<div class="card empty">The bracket will appear here once teams are set.</div>';const f=t.matches.find(m=>m.r===R(t)-1);
   return `<div class="card"><div class="bracket">${Array.from({length:R(t)},(_,r)=>`<div class="col"><h4>${rn(t,r)}</h4><div class="cm">${t.matches.filter(m=>m.r===r).sort((a,b)=>a.i-b.i).map(m=>bcard(t,m)).join('')}</div></div>`).join('')}</div></div>${f.winner?`<div class="champ">🏆 Champion <span>${esc(tn(t,f.winner).name)}</span></div>`:''}`},
@@ -126,8 +140,8 @@ const tabs={
   if(!ms.length)return '<div class="card empty">No matches yet.</div>';
   const sec=(n,l)=>l.length?`<div class="sec">${n}</div><div class="mlist" style="margin-bottom:22px">${l.map(m=>mcard(t,m)).join('')}</div>`:'';
   return sec('Live',lv)+sec('Upcoming',up)+sec('Completed',dn)},
- teams(t){const un=t.players.filter(p=>!p.teamId),avg=ps=>ps.length?VT.RANKS[Math.round(ps.reduce((a,p)=>a+Math.max(0,VT.RANKS.indexOf(p.rank)),0)/ps.length)]:'—';
-  return `${t.teams.length?`<div class="teamgrid">${t.teams.map((x,i)=>{const ps=t.players.filter(p=>p.teamId===x.id);return `<div class="tc" style="--c:${colr(t,x.id,i)}"><div class="th">${logo(t,x.id,46)}<div><h3>${esc(x.name)}</h3><small>${ps.length} players · avg ${avg(ps)}</small></div></div>${ps.map(p=>`<div class="pr"><span class="n">${esc(p.riotId)}</span>${VT.rolePill(p.role)} ${VT.rankPill(p.rank)}</div>`).join('')||'<div class="pr mut">No players listed</div>'}</div>`}).join('')}</div>`:'<div class="card empty">Teams will appear here once they are formed.</div>'}
+ teams(t){const un=t.players.filter(p=>!p.teamId),findBox=`<form id="fm" class="card" style="margin-bottom:18px"><h2>Find my team</h2><div class="find"><input id="fq" placeholder="Your Riot ID (Name#TAG)" value="${esc(FQ)}"><button class="btn red">Find me</button></div></form>${findMe(t)}`,avg=ps=>ps.length?VT.RANKS[Math.round(ps.reduce((a,p)=>a+Math.max(0,VT.RANKS.indexOf(p.rank)),0)/ps.length)]:'—';
+  return `${findBox}${t.teams.length?`<div class="teamgrid">${t.teams.map((x,i)=>{const ps=t.players.filter(p=>p.teamId===x.id);return `<div class="tc" style="--c:${colr(t,x.id,i)}"><div class="th">${logo(t,x.id,46)}<div><h3>${esc(x.name)}</h3><small>${ps.length} players · avg ${avg(ps)}</small></div></div>${ps.map(p=>`<div class="pr"><span class="n">${esc(p.riotId)}</span>${VT.rolePill(p.role)} ${VT.rankPill(p.rank)}</div>`).join('')||'<div class="pr mut">No players listed</div>'}</div>`}).join('')}</div>`:'<div class="card empty">Teams will appear here once they are formed.</div>'}
   ${un.length?`<div class="card" style="margin-top:18px"><h2>Signed up, waiting for a team (${un.length})</h2><div class="chips">${un.map(p=>`<span class="chip">${esc(p.riotId)} ${VT.rankPill(p.rank)}${p.party?` <span class="pill">${esc(p.party)}</span>`:''}</span>`).join('')}</div></div>`:''}`},
  players(t){return `<div class="card"><h2>Leaderboard</h2>${VT.statsTable(t,{sort:statSort,attr:o=>`data-pid="${o.p.id}"`,sortAttr:k=>`data-sort="${k}"`})}<p class="mut" style="margin-bottom:0">Click a column to sort · click a player for their profile.</p></div>`},
  maps(t){return `<div class="card"><h2>Map pool</h2>${VT.mapCards(t,{})}</div>`},
@@ -156,16 +170,16 @@ function render(){const t=T();$('#sel').innerHTML=D.tournaments.map(x=>`<option 
   if(focus&&tab==='signup')return;
   const live=t.matches.filter(m=>m.live),fin=t.matches.length&&t.matches.find(m=>m.r===R(t)-1).winner,
     st=fin?['Finished','ok']:live.length?['● Live','lv']:t.matches.length?['In progress','']:t.signupsOpen?['Registration open','ok']:['Upcoming',''];
-  const played=t.matches.filter(m=>m.winner&&!m.bye).length,total=t.matches.filter(m=>!m.bye).length,future=t.startDate&&Date.parse(t.startDate)>Date.now();
+  const played=t.matches.filter(m=>m.winner&&!m.bye).length,total=t.matches.filter(m=>!m.bye).length,future=t.startDate&&tms(t.startDate,t)>Date.now();
   $('#main').innerHTML=`<section class="hero"><span class="status ${st[1]}">${st[0]}</span><h1>${esc(t.name)}</h1>
-    <div class="meta">${t.startDate?`<span>📅 <b>${esc(when(t.startDate))}</b></span>`:''}<span>Format <b>BO${t.bo}</b> · Final <b>BO${t.finalsBo}</b></span><span>Single elimination</span></div>
+    <div class="meta">${t.startDate?`<span>📅 <b>${esc(when(t.startDate,t))}</b></span>`:''}<span>Format <b>BO${t.bo}</b> · Final <b>BO${t.finalsBo}</b></span><span>Single elimination</span></div>
     ${future?'<div class="cd" id="cd"></div>':''}
     <div class="cta">${t.signupsOpen&&tab!=='signup'?'<button class="btn red" data-t="signup">Sign up now →</button>':''}<button class="btn" data-t="bracket">View bracket</button>${DS.invite?`<a class="btn dbtn" style="width:auto" href="${esc(DS.invite)}" target="_blank" rel="noopener">Join Discord</a>`:''}</div></section>
    <div class="strip"><div class="kpi"><b>${t.players.length}</b><span>Players</span></div><div class="kpi"><b>${t.teams.length}</b><span>Teams</span></div><div class="kpi"><b>${played}<span class="mut" style="font-size:16px">/${total||0}</span></b><span>Matches played</span></div><div class="kpi"><b>${live.length}</b><span>Live now</span></div></div>
    ${live.map(m=>{const c=m.cur||{},rd=c.ra!==''&&c.ra!=null;return `<div class="live" style="--a:${colr(t,m.a,0)};--b:${colr(t,m.b,1)}"><div class="livehd"><span class="dot"></span> Live now · ${rn(t,m.r)} · BO${bo(t,m)}</div><div class="lrow"><div class="lt">${logo(t,m.a,44)}${esc(lab(t,m,'a'))}</div><div class="lsc"><div class="s">${esc(rd?c.ra:m.sa)}<i>:</i>${esc(rd?c.rb:m.sb)}</div><div class="m">${c.map?esc(c.map)+' · ':''}Series ${esc(m.sa||0)}–${esc(m.sb||0)}</div></div><div class="lt r">${esc(lab(t,m,'b'))}${logo(t,m.b,44)}</div></div></div>`}).join('')}
    ${t.description?`<div class="card"><h2>About</h2><pre>${esc(t.description)}</pre></div>`:''}
    ${tabs[tab](t)}`;
-  clearInterval(cdTimer);if(future){const two=n=>String(n).padStart(2,'0'),tick=()=>{const el=$('#cd');if(!el)return;const s=Math.max(0,Math.floor((Date.parse(t.startDate)-Date.now())/1000));el.innerHTML=[[Math.floor(s/86400),'Days'],[Math.floor(s/3600)%24,'Hours'],[Math.floor(s/60)%60,'Mins'],[s%60,'Secs']].map(([v,l])=>`<div><b>${two(v)}</b><span>${l}</span></div>`).join('')};tick();cdTimer=setInterval(tick,1000)}}
+  clearInterval(cdTimer);if(future){const two=n=>String(n).padStart(2,'0'),tick=()=>{const el=$('#cd');if(!el)return;const s=Math.max(0,Math.floor((tms(t.startDate,t)-Date.now())/1000));el.innerHTML=[[Math.floor(s/86400),'Days'],[Math.floor(s/3600)%24,'Hours'],[Math.floor(s/60)%60,'Mins'],[s%60,'Secs']].map(([v,l])=>`<div><b>${two(v)}</b><span>${l}</span></div>`).join('')};tick();cdTimer=setInterval(tick,1000)}}
 $('#sel').onchange=e=>{cur=e.target.value;location.hash=cur;msg='';render()};
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.t;render();scrollTo({top:0,behavior:'smooth'})}};
 $('#main').onclick=e=>{const b=e.target.closest('button[data-t]');if(b){tab=b.dataset.t;render();return}
@@ -175,6 +189,7 @@ document.addEventListener('click',async e=>{if(e.target.closest('[data-dlogout]'
 async function loadDS(){try{DS=await (await fetch('/api/discord/status')).json()}catch{}}
 {const q=new URLSearchParams(location.search).get('discord');if(q){msg=q==='ok'?'':q;history.replaceState(null,'',location.pathname+'#signup')}}
 $('#pd').onclick=e=>{if(e.target.closest('.close')||e.target===$('#pd'))$('#pd').close()};
+document.addEventListener('submit',e=>{if(e.target.id==='fm'){e.preventDefault();FQ=$('#fq').value;render();return}});
 document.addEventListener('submit',async e=>{if(e.target.id!=='su')return;e.preventDefault();const f=e.target,b={tid:cur};new FormData(f).forEach((v,k)=>b[k]=v);
   const r=await fetch('/api/signups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
   const j=await r.json();msg=r.ok?'✓ You are signed up! The organiser will place you on a team.':(j.error||'Error');await load();$('#smsg')&&($('#smsg').className=r.ok?'ok':'err',$('#smsg').textContent=msg);if(r.ok)f.reset()});

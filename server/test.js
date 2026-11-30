@@ -1,0 +1,154 @@
+'use strict';
+// Run with:  node --test server/        (no dependencies)
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
+
+const KEY = 'test-admin-key-123', PORT = 3900 + Math.floor(Math.random() * 90);
+const B = `http://127.0.0.1:${PORT}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oce-test-'));
+const ADM = { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.9' }; // behaves like a request through a proxy
+let srv;
+const J = async (p, o = {}) => { const r = await fetch(B + p, o); let b = null; try { b = await r.json(); } catch {} return [r.status, b]; };
+const post = (p, body, h = { 'Content-Type': 'application/json' }) => J(p, { method: 'POST', headers: h, body: JSON.stringify(body) });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+before(async () => {
+  srv = spawn('node', [path.join(__dirname, 'server.js')], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DATA_DIR: dir, ADMIN_KEY: KEY, DISCORD_CLIENT_ID: '', DISCORD_BOT_TOKEN: '' }, stdio: 'ignore' });
+  for (let i = 0; i < 40; i++) { try { await fetch(B + '/healthz'); return; } catch { await sleep(100); } }
+  throw new Error('server did not start');
+});
+after(() => { srv && srv.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+const team = (id, name) => ({ id, name });
+const publish = tournaments => J('/api/state', { method: 'PUT', headers: ADM, body: JSON.stringify({ tournaments }) });
+
+test('health and static pages', async () => {
+  assert.deepEqual((await J('/healthz'))[1], { ok: true });
+  for (const p of ['/', '/admin/', '/veto.html', '/overlay.html', '/vt.js']) assert.equal((await fetch(B + p)).status, 200, p);
+  assert.equal((await fetch(B + '/../server.js')).status, 404, 'path traversal must not leak source');
+  assert.equal((await fetch(B + '/data.json')).status, 404);
+});
+
+test('admin endpoints need the key when reached through a proxy', async () => {
+  assert.equal((await J('/api/admin/store', { headers: { 'x-forwarded-for': '1.2.3.4' } }))[0], 401);
+  assert.equal((await J('/api/admin/store', { headers: { 'x-forwarded-for': '1.2.3.4', Authorization: 'Bearer wrong' } }))[0], 401);
+  assert.equal((await J('/api/admin/store', { headers: ADM }))[0], 200);
+  assert.equal((await J('/api/signups', { headers: { 'x-forwarded-for': '1.2.3.4' } }))[0], 401);
+});
+
+test('publishing sanitizes input and never leaks contacts or party codes by default', async () => {
+  const [st] = await publish([{ id: 't1', name: 'Cup', tz: 'Not/AZone', signupsOpen: true, maxPlayers: 7, publicCodes: false,
+    teams: [{ ...team('a', 'Alpha'), logo: 'javascript:alert(1)', color: 'red' }, team('b', 'Bravo')],
+    players: [{ id: 'p1', riotId: 'One#AAA', discord: 'secret-user', discordId: '999', rank: 'Gold', role: 'Duelist', teamId: 'a' }],
+    matches: [{ id: 'm1', r: 0, i: 0, a: 'a', b: 'b', code: 'SECRET1', sa: 3, sb: 1, stats: {}, veto: { steps: [{ act: 'ban', team: 'a', map: 'Bind' }] } }] }]);
+  assert.equal(st, 200);
+  const [, pub] = await J('/api/state'), t = pub.tournaments[0];
+  assert.equal(t.tz, 'Australia/Sydney', 'invalid zone falls back to OCE default');
+  assert.equal(t.teams[0].logo, '', 'non-http logo URLs are dropped');
+  assert.equal(t.teams[0].color, '', 'bad colours are dropped');
+  assert.equal(t.matches[0].code, '', 'party code hidden unless publicCodes');
+  assert.ok(!JSON.stringify(pub).includes('secret-user') && !JSON.stringify(pub).includes('999'), 'no Discord data in public state');
+  assert.deepEqual(t.matches[0].veto.steps[0].map, 'Bind');
+});
+
+test('signup validation, honeypot, duplicates and party cap', async () => {
+  const ok = { tid: 't1', riotId: 'Alice#OCE1', discord: 'alice', rank: 'Gold', role: 'Flex' };
+  assert.equal((await post('/api/signups', ok))[0], 200);
+  assert.equal((await post('/api/signups', { ...ok, riotId: 'alice#oce1' }))[0], 400, 'duplicate Riot ID (case-insensitive)');
+  assert.equal((await post('/api/signups', { ...ok, riotId: 'NoTag' }))[0], 400, 'Riot ID needs #TAG');
+  assert.equal((await post('/api/signups', { ...ok, riotId: 'Bob#OCE2', discord: '' }))[0], 400, 'Discord required');
+  assert.equal((await post('/api/signups', { ...ok, riotId: 'Bot#OCE3', website: 'http://spam' }))[0], 200, 'honeypot answers OK…');
+  const [, list] = await J('/api/signups', { headers: ADM });
+  assert.ok(!list.some(s => s.riotId === 'Bot#OCE3'), '…but stores nothing');
+  assert.equal((await post('/api/signups', { ...ok, tid: 'nope', riotId: 'X#1111' }))[0], 400, 'unknown tournament');
+  for (let i = 0; i < 5; i++) assert.equal((await post('/api/signups', { ...ok, riotId: `Squad${i}#S${i}x`, party: 'Squad' }))[0], 200);
+  const [s6, b6] = await post('/api/signups', { ...ok, riotId: 'Squad9#S9xx', party: 'squad' });
+  assert.equal(s6, 400); assert.match(b6.error, /5 players/);
+  // full tournament (maxPlayers 7: 1 published + 6 pending)
+  const [sf, bf] = await post('/api/signups', { ...ok, riotId: 'Late#LATE' });
+  assert.equal(sf, 400); assert.match(bf.error, /full/i);
+  for (const s of list) await J('/api/signups/' + s.id, { method: 'DELETE', headers: ADM });
+});
+
+test('closed signups are refused', async () => {
+  await publish([{ id: 't2', name: 'Closed', signupsOpen: false, teams: [], players: [], matches: [] }]);
+  assert.equal((await post('/api/signups', { tid: 't2', riotId: 'A#BBBB', discord: 'a' }))[0], 400);
+});
+
+test('captain veto: turn order, view-only links, sides, decider, party code, agreeing result', async () => {
+  await publish([{ id: 't3', name: 'Veto', teams: [team('a', 'A'), team('b', 'B')], players: [], matches: [{ id: 'mv1', r: 0, i: 0, a: 'a', b: 'b' }] }]);
+  const steps = [{ act: 'ban', team: 'a' }, { act: 'ban', team: 'b' }, { act: 'pick', team: 'a' }, { act: 'pick', team: 'b' }, { act: 'ban', team: 'a' }, { act: 'ban', team: 'b' }, { act: 'decider' }];
+  const [so, e] = await post('/api/admin/veto/open', { mid: 'mv1', tid: 't3', pool: ['Abyss', 'Ascent', 'Bind', 'Haven', 'Lotus', 'Split', 'Sunset'], steps }, ADM);
+  assert.equal(so, 200); assert.ok(e.tokA && e.tokB && e.tokA !== e.tokB);
+  assert.equal((await post('/api/admin/veto/open', { mid: 'mv1', tid: 't3', pool: ['X', 'Y', 'Z'], steps }, ADM))[1].tokA, e.tokA, 'opening twice keeps the same links');
+  const act = (k, body) => post('/api/veto', { mid: 'mv1', k, ...body });
+  assert.equal((await act(e.tokB, { type: 'ban', map: 'Bind' }))[0], 400, 'B cannot go first');
+  assert.equal((await act('', { type: 'ban', map: 'Bind' }))[0], 403, 'no token = view only');
+  assert.equal((await act('wrong', { type: 'ban', map: 'Bind' }))[0], 403);
+  assert.equal((await act(e.tokA, { type: 'ban', map: 'Nowhere' }))[0], 400, 'map must be in the pool');
+  assert.equal((await act(e.tokA, { type: 'ban', map: 'Bind' }))[0], 200);
+  assert.equal((await act(e.tokA, { type: 'ban', map: 'Haven' }))[0], 400, 'A cannot go twice');
+  assert.equal((await act(e.tokB, { type: 'ban', map: 'Bind' }))[0], 400, 'banned map is gone');
+  assert.equal((await act(e.tokB, { type: 'ban', map: 'Haven' }))[0], 200);
+  assert.equal((await act(e.tokA, { type: 'pick', map: 'Ascent' }))[0], 200);
+  let [, v] = await J(`/api/veto/mv1?k=${e.tokA}`);
+  assert.equal(v.turn.need, 'side'); assert.equal(v.turn.who, 'b', "the other team chooses the side on A's pick");
+  assert.equal((await act(e.tokA, { type: 'side', side: 'Attack' }))[0], 400, 'picker cannot choose own side');
+  assert.equal((await act(e.tokB, { type: 'side', side: 'Sideways' }))[0], 400);
+  assert.equal((await act(e.tokB, { type: 'side', side: 'Defend' }))[0], 200);
+  assert.equal((await act(e.tokB, { type: 'pick', map: 'Lotus' }))[0], 200);
+  assert.equal((await act(e.tokA, { type: 'side', side: 'Attack' }))[0], 200);
+  assert.equal((await act(e.tokA, { type: 'ban', map: 'Abyss' }))[0], 200);
+  assert.equal((await act(e.tokB, { type: 'ban', map: 'Split' }))[0], 200);
+  [, v] = await J(`/api/veto/mv1?k=${e.tokA}`);
+  const dec = v.steps[6]; assert.equal(dec.map, 'Sunset', 'last remaining map is the decider'); assert.equal(dec.sideTeam, 'a', 'team that did not make the last ban picks the decider side');
+  assert.equal((await act(e.tokA, { type: 'side', side: 'Defend' }))[0], 200);
+  assert.ok((await J(`/api/veto/mv1?k=${e.tokA}`))[1].turn.done);
+  // published state carries the veto for the bracket/overlays
+  assert.equal((await J('/api/state'))[1].tournaments.find(t => t.id === 't3').matches[0].veto.steps.filter(s => s.map).length, 7);
+  // party code + results
+  const code = (k, c) => post('/api/veto/code', { mid: 'mv1', k, code: c }), rep = (k, sa, sb) => post('/api/veto/report', { mid: 'mv1', k, sa, sb });
+  assert.equal((await code(e.tokA, 'no good!'))[0], 400);
+  assert.equal((await code('', 'ABC123'))[0], 403);
+  assert.equal((await code(e.tokA, 'ABC123'))[0], 200);
+  assert.equal((await J(`/api/veto/mv1?k=${e.tokB}`))[1].code, 'ABC123', 'opponent captain sees the code');
+  assert.equal((await J('/api/veto/mv1'))[1].code, '', 'spectators do not');
+  assert.equal((await rep(e.tokA, 13, 13))[0], 400, 'no ties');
+  const [, r1] = await rep(e.tokA, 13, 9); assert.equal(r1.matched, false);
+  const [, r2] = await rep(e.tokB, 13, 7); assert.equal(r2.dispute, true, 'different scores = dispute, no result');
+  assert.equal((await J(`/api/veto/mv1?k=${e.tokA}`))[1].result, null);
+  const [, r3] = await rep(e.tokB, 13, 9); assert.equal(r3.matched, true, 'matching reports confirm the result');
+  assert.deepEqual((await J(`/api/veto/mv1?k=${e.tokA}`))[1].result.sa, 13);
+  assert.equal((await rep(e.tokA, 1, 2))[0], 400, 'confirmed results are locked');
+  assert.equal((await post('/api/admin/veto/clear-report', { mid: 'mv1' }, ADM))[0], 200);
+  assert.equal((await J(`/api/veto/mv1?k=${e.tokA}`))[1].result, null);
+});
+
+test('veto page cannot be used before the veto is finished for code/report', async () => {
+  await publish([{ id: 't4', name: 'V2', teams: [team('a', 'A'), team('b', 'B')], players: [], matches: [{ id: 'mv2', r: 0, i: 0, a: 'a', b: 'b' }] }]);
+  const [, e] = await post('/api/admin/veto/open', { mid: 'mv2', tid: 't4', pool: ['A1', 'B1', 'C1'], steps: [{ act: 'ban', team: 'a' }, { act: 'ban', team: 'b' }, { act: 'decider' }] }, ADM);
+  assert.equal((await post('/api/veto/code', { mid: 'mv2', k: e.tokA, code: 'ABC123' }))[0], 400);
+  assert.equal((await post('/api/veto/report', { mid: 'mv2', k: e.tokA, sa: 13, sb: 5 }))[0], 400);
+});
+
+test('organizer data store round-trips and keeps a daily backup', async () => {
+  const data = { list: [{ id: 'x', name: 'Persist' }], cur: 'x' };
+  assert.equal((await J('/api/admin/store', { method: 'PUT', headers: ADM, body: JSON.stringify(data) }))[0], 200);
+  assert.deepEqual((await J('/api/admin/store', { headers: ADM }))[1].data, data);
+  assert.ok(fs.readdirSync(path.join(dir, 'backups')).length >= 1);
+  assert.equal((await J('/api/admin/store', { method: 'PUT', headers: ADM, body: '{not json' }))[0], 400);
+});
+
+test('time zone helpers handle OCE zones and daylight saving', () => {
+  const ctx = { window: {} }; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, 'public/vt.js'), 'utf8'), ctx);
+  const V = ctx.window.VT, utc = (s, z) => new Date(V.parseTz(s, z)).toISOString();
+  assert.equal(utc('2026-12-01T19:00', 'Australia/Sydney'), '2026-12-01T08:00:00.000Z');   // AEDT +11
+  assert.equal(utc('2026-07-01T19:00', 'Australia/Sydney'), '2026-07-01T09:00:00.000Z');   // AEST +10
+  assert.equal(utc('2026-12-01T19:00', 'Australia/Perth'), '2026-12-01T11:00:00.000Z');    // AWST +8
+  assert.equal(utc('2026-12-01T19:00', 'Australia/Brisbane'), '2026-12-01T09:00:00.000Z'); // no DST
+  assert.equal(utc('2026-12-01T19:00', 'Pacific/Auckland'), '2026-12-01T06:00:00.000Z');   // NZDT +13
+  assert.equal(V.toInputTz(Date.UTC(2026, 11, 1, 8, 0), 'Australia/Sydney'), '2026-12-01T19:00');
+  assert.equal(V.okTz('Bad/Zone'), 'Australia/Sydney');
+  assert.ok(isNaN(V.parseTz('', 'Australia/Sydney')));
+});

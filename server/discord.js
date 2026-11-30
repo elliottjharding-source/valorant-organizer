@@ -83,7 +83,7 @@ function createDiscord({ dataDir, adminFile, secret, vetoEntry }) {
     const nm = id => ((t.teams || []).find(x => x.id === id) || {}).name || 'TBD';
     const next = (t.matches || []).filter(m => !m.winner && (m.a === team.id || m.b === team.id)).sort((a, b) => a.r - b.r)[0];
     let s = `**${t.name}** · team **${team.name}**\nRoster: ${mates}`;
-    if (next) s += `\nNext: **${nm(next.a)}** vs **${nm(next.b)}**${next.time ? ` · ${next.time.replace('T', ' ')}` : ''}${next.code ? `\nParty code: \`${next.code}\`` : ''}${next.live ? '\n🔴 Live now' : ''}`;
+    if (next) s += `\nNext: **${nm(next.a)}** vs **${nm(next.b)}**${next.time ? ` · ${next.time.replace('T', ' ')} (${t.tz || 'Australia/Sydney'})` : ''}${next.code ? `\nParty code: \`${next.code}\`` : ''}${next.live ? '\n🔴 Live now' : ''}`;
     return s;
   }
   function verifyInteraction(req, raw) {

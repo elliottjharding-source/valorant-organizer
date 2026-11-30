@@ -3,6 +3,11 @@
   "version": "2.0.0",
   "description": "Valorant OCE Tournament Maker: public tournament site, organizer panel, Discord bot, autopilot and broadcast overlays.",
   "private": true,
-  "scripts": { "start": "node server/server.js" },
-  "engines": { "node": ">=18" }
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node --test server/test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
 }

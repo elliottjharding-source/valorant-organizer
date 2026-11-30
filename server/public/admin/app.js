@@ -41,7 +41,7 @@ let pending = [], pushTimer = null;
 const setSync = txt => { const el = $('#sync'); if (el) el.textContent = txt; };
 const base = () => S.site.url.trim().replace(/\/+$/, '');
 const members = (t, tm) => t.players.filter(p => p.teamId === tm.id);
-const pubState = () => ({ tournaments: S.list.map(t => ({ id: t.id, name: t.name, bo: t.bo, finalsBo: t.finalsBo, signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: t.maxTeams ?? 16, maxPlayers: t.maxPlayers ?? 50, description: t.description || '', startDate: t.startDate || '', publicCodes: !!t.publicCodes, pool: t.pool,
+const pubState = () => ({ tournaments: S.list.map(t => ({ id: t.id, name: t.name, bo: t.bo, finalsBo: t.finalsBo, signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: t.maxTeams ?? 16, maxPlayers: t.maxPlayers ?? 50, tz: t.tz || VT.DEF_TZ, description: t.description || '', startDate: t.startDate || '', publicCodes: !!t.publicCodes, pool: t.pool,
   players: t.players.map(p => ({ id: p.id, riotId: p.riotId, rank: p.rank, role: p.role, agent: p.agent || '', party: p.party || '', teamId: p.teamId })),
   scene: t.scene || 'auto', scenePlayer: t.scenePlayer || '', casters: t.casters || '', ticker: t.ticker || '', featured: t.featured || '',
   teams: t.teams.map(x => ({ id: x.id, name: x.name, logo: x.logo || '', color: x.color || '', players: members(t, x).map(p => p.riotId).join('\n') })),
@@ -167,9 +167,9 @@ function makeDemo() {
   const R = a => a[Math.floor(Math.random() * a.length)], rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
   const names = ['Phantom Five', 'Spike Rush', 'Night Owls', 'Radiant Rats', 'Eco Kings', 'Clutch City', 'Ult Orb', 'Flash Point'];
   const colors = ['#4aa8ff', '#ff4655', '#3ddc97', '#f5b942', '#b08cff', '#ff8a3d', '#2fd0c8', '#ff6fb1'];
-  const day = d => new Date(Date.now() + d * 3600e3).toISOString().slice(0, 16);
+  const day = d => VT.toInputTz(Date.now() + d * 3600e3, VT.DEF_TZ);
   const t = { id: uid(), name: 'Demo Cup', bo: 1, finalsBo: 3, teams: [], players: [], matches: [], generated: false, pool: DEFAULT_POOL.slice(), maxPlayers: 50, signupsOpen: true, maxTeams: 16,
-    description: 'Demo tournament with sample teams, results and stats. Delete it any time in Settings.', startDate: day(-1), publicCodes: false, scene: 'auto', casters: 'Demo Caster & Co-Caster', ticker: 'Valorant OCE Tournament Maker · demo tournament · try the on-air controller in the Broadcast tab' };
+    tz: VT.DEF_TZ, description: 'Demo tournament with sample teams, results and stats. Delete it any time in Settings.', startDate: day(-1), publicCodes: false, scene: 'auto', casters: 'Demo Caster & Co-Caster', ticker: 'Valorant OCE Tournament Maker · demo tournament · try the on-air controller in the Broadcast tab' };
   names.forEach((n, i) => { const tm = { id: uid(), name: n, players: '', color: colors[i] }; t.teams.push(tm);
     for (let k = 0; k < 5; k++) t.players.push({ id: uid(), riotId: `${n.split(' ')[0]}${k + 1}#${['EUW', 'NA1', 'GG', 'VAL', 'TAG'][k]}`, discord: n.split(' ')[0].toLowerCase() + (k + 1), rank: VT.RANKS[2 + ((i + k * 2) % 7)], role: VT.ROLES[(k + 1) % 5], agent: '', party: n, teamId: tm.id }); });
   [['LoneWolf#SOLO', 'Gold', ''], ['DuoOne#PAIR', 'Silver', 'Besties'], ['DuoTwo#PAIR', 'Platinum', 'Besties']].forEach(([r, k, pa]) => t.players.push({ id: uid(), riotId: r, discord: r.split('#')[0].toLowerCase(), rank: k, role: 'Flex', agent: '', party: pa, teamId: null }));
@@ -191,7 +191,7 @@ function makeDemo() {
 const AP_DEF = { on: false, signups: true, teamsAt: '', whenFull: true, teamSize: 5, closeSignups: true, bracket: true, schedule: true, gap: 20, veto: true, lead: 30, discord: true, live: true, results: true };
 const ap = t => (t.auto = Object.assign({}, AP_DEF, t.auto || {}));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const toInput = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+const tzOf = t => VT.okTz((t && t.tz) || VT.DEF_TZ), toInput = (ms, t) => VT.toInputTz(ms, tzOf(t)), pt = (str, t) => VT.parseTz(str, tzOf(t));
 function apLog(t, msg, bad) { t.autoLog = t.autoLog || []; t.autoLog.unshift({ at: Date.now(), msg, bad: !!bad }); t.autoLog.length = Math.min(t.autoLog.length, 50); }
 async function ensureDcfg() { if (!dcfg) { try { dcfg = await api('/api/admin/discord/config'); } catch { dcfg = { enabled: false, set: {} }; } } return dcfg; }
 async function say(text) { try { if ((await ensureDcfg()).enabled) await api('/api/admin/discord/announce', { method: 'POST', body: JSON.stringify({ text }) }); } catch {} }
@@ -208,7 +208,7 @@ async function apTournament(t, a) {
   if (a.signups && pend.length) { pend.forEach(x => addFromSignup(t, x)); pending = pending.filter(x => x.tid !== t.id); for (const x of pend) { try { await api('/api/signups/' + x.id, { method: 'DELETE' }); } catch {} } apLog(t, `Accepted ${pend.length} signup${pend.length > 1 ? 's' : ''} (${t.players.length} players)`); changed = true; }
   // 2 · teams
   if (!t.generated && !t.apTeams && t.players.some(p => !p.teamId)) {
-    const size = Math.max(1, +a.teamSize || 5), time = a.teamsAt && Date.parse(a.teamsAt) <= Date.now(), full = a.whenFull && t.players.length >= (t.maxPlayers ?? 50);
+    const size = Math.max(1, +a.teamSize || 5), time = a.teamsAt && pt(a.teamsAt, t) <= Date.now(), full = a.whenFull && t.players.length >= (t.maxPlayers ?? 50);
     if (time || full) {
       const res = makeTeams(t, size, 'Team');
       if (res.bins.length >= 2) {
@@ -225,14 +225,14 @@ async function apTournament(t, a) {
   if (a.schedule) {
     const ms = t.matches.filter(m => !m.bye && m.a && m.b && !m.winner && !m.time).sort((x, y) => x.r - y.r || x.i - y.i);
     if (ms.length) {
-      let last = Math.max(Date.now() + 5 * 60000, Date.parse(t.startDate || '') || 0, ...t.matches.map(m => (m.time ? Date.parse(m.time) + (+a.gap || 20) * 60000 : 0)));
-      ms.forEach(m => { m.time = toInput(last); apLog(t, `Scheduled ${nm(m, 'a')} vs ${nm(m, 'b')} for ${m.time.replace('T', ' ')}`); last += (+a.gap || 20) * 60000; }); changed = true;
+      let last = Math.max(Date.now() + 5 * 60000, pt(t.startDate, t) || 0, ...t.matches.map(m => (m.time ? pt(m.time, t) + (+a.gap || 20) * 60000 : 0)));
+      ms.forEach(m => { m.time = toInput(last, t); apLog(t, `Scheduled ${nm(m, 'a')} vs ${nm(m, 'b')} for ${m.time.replace('T', ' ')}`); last += (+a.gap || 20) * 60000; }); changed = true;
     }
   }
   // 5 · captain veto
   if (a.veto && t.pool.length >= 3) {
     for (const m of t.matches.filter(x => !x.bye && x.a && x.b && !x.winner && !x.live)) {
-      if (vetoStore[m.id] || (m.time && Date.parse(m.time) > Date.now() + (+a.lead || 30) * 60000)) continue;
+      if (vetoStore[m.id] || (m.time && pt(m.time, t) > Date.now() + (+a.lead || 30) * 60000)) continue;
       try {
         await flush(); const e = await api('/api/admin/veto/open', { method: 'POST', body: JSON.stringify({ mid: m.id, tid: t.id, pool: t.pool, steps: vetoPlan(t.pool.length, boOf(t, m)) }) }); vetoStore[m.id] = e;
         apLog(t, `Opened map veto: ${nm(m, 'a')} vs ${nm(m, 'b')}`); changed = true;
@@ -427,7 +427,8 @@ const views = {
       <label>Final <select data-change="fbo">${[1, 3, 5].map(n => `<option ${t.finalsBo === n ? 'selected' : ''} value="${n}">BO${n}</option>`).join('')}</select></label></div>
       <p class="mut">Format changes apply to new vetoes only.</p>
       <h3>Public page</h3><textarea data-change="tfield" data-k="description" placeholder="Description, rules, prizes…">${esc(t.description || '')}</textarea><div class="sp"></div>
-      <div class="row"><label>Start <input type="datetime-local" data-change="tfield" data-k="startDate" value="${esc(t.startDate || '')}"></label>
+      <div class="row"><label>Time zone <select data-change="tfield" data-k="tz">${VT.TZ_LIST.map(([v, n]) => `<option value="${v}" ${(t.tz || VT.DEF_TZ) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>Start <input type="datetime-local" data-change="tfield" data-k="startDate" value="${esc(t.startDate || '')}"></label><span class="mut" style="font-size:12px">all times on this page are in the zone selected</span>
       <label>Max teams <input type="number" min="2" style="width:80px" data-change="tfield" data-k="maxTeams" value="${t.maxTeams ?? 16}"></label>
       <label>Max players <input type="number" min="2" style="width:80px" data-change="tfield" data-k="maxPlayers" value="${t.maxPlayers ?? 50}"></label>
       <label class="chk"><input type="checkbox" data-change="tfield" data-k="signupsOpen" ${t.signupsOpen ? 'checked' : ''}>Signups open</label>

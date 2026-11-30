@@ -19,12 +19,13 @@ function lanAddresses() {
   return out;
 }
 
+const okTz = tz => { try { new Intl.DateTimeFormat('en', { timeZone: String(tz) }); return String(tz); } catch { return 'Australia/Sydney'; } };
 function sanitize(body) {
   const out = [];
   for (const t of (Array.isArray(body.tournaments) ? body.tournaments : []).slice(0, 50)) {
     out.push({
       id: str(t.id, 20), name: str(t.name, 100), bo: +t.bo || 1, finalsBo: +t.finalsBo || 1,
-      signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
+      tz: okTz(t.tz), signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
       players: (t.players || []).slice(0, 1000).map(x => ({ id: str(x.id, 20), riotId: str(x.riotId, 40), rank: RANKS.includes(x.rank) ? x.rank : 'Unranked', role: ROLES.includes(x.role) ? x.role : 'Flex', agent: str(x.agent, 20), party: str(x.party, 40), teamId: x.teamId ? str(x.teamId, 20) : null })), description: str(t.description, 4000), startDate: str(t.startDate, 40),
       scene: SCENES.includes(t.scene) ? t.scene : 'auto', scenePlayer: str(t.scenePlayer, 20), casters: str(t.casters, 120), ticker: str(t.ticker, 240), featured: str(t.featured, 20),
       teams: (t.teams || []).slice(0, 256).map(x => ({ id: str(x.id, 20), name: str(x.name, 60), players: str(x.players, 600), logo: /^https?:\/\/[^\s"'<>]{1,300}$/.test(x.logo || '') ? x.logo : '', color: /^#[0-9a-fA-F]{6}$/.test(x.color || '') ? x.color : '' })),

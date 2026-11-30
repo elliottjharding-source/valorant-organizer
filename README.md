@@ -49,3 +49,8 @@ It runs while the organizer panel is open (e.g. on the stream PC), checking ever
 
 ## Discord server template
 Discord tab → **Build my server** creates: roles *Organizer, Caster, Captain, Verified*; categories 📌 INFO (welcome-and-rules, announcements, how-to-join), 🏆 TOURNAMENT (match-links, results), 💬 COMMUNITY (general, find-a-team, support), 🔊 VOICE (Lobby, Watch party), 🔒 STAFF (staff, disputes; Organizer-only). Optional gate: only Verified members see the community channels. It posts the rules and a how-to-join message with verify buttons, and the site uses the new Verified/announcement channels automatically. **Create template link** then makes a reusable `discord.new/…` link. Safe to re-run — it only adds what's missing.
+
+## OCE time zones, tests, player extras
+- Every tournament has a **time zone** (Settings, default Australia/Sydney — AEST/AEDT). All match times are stored as wall-clock times in that zone and shown with the zone name; viewers in other zones also see "your time". Countdowns, autopilot scheduling and overlays all use it (daylight saving handled).
+- Public site: **Find my team** (type your Riot ID → team, next match, opponent, time, veto link) and **Add to calendar** (.ics) on every scheduled match.
+- Tests: `npm test` (Node's built-in runner, no installs) — signups/party cap, veto turn rules, party code + agreeing/disputed results, auth, sanitising, backups, time zones.
