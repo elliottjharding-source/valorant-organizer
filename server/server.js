@@ -27,7 +27,7 @@ function sanitize(body, mkLogo) {
     out.push({
       id: str(t.id, 20), name: str(t.name, 100), bo: +t.bo || 1, finalsBo: +t.finalsBo || 1,
       tz: okTz(t.tz), format: ['single', 'double', 'rr'].includes(t.format) ? t.format : 'single', signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
-      players: (t.players || []).slice(0, 1000).map(x => ({ id: str(x.id, 20), riotId: str(x.riotId, 40), rank: RANKS.includes(x.rank) ? x.rank : 'Unranked', role: ROLES.includes(x.role) ? x.role : 'Flex', agent: str(x.agent, 20), party: str(x.party, 40), teamId: x.teamId ? str(x.teamId, 20) : null })), description: str(t.description, 4000), startDate: str(t.startDate, 40),
+      players: (t.players || []).slice(0, 1000).map(x => ({ id: str(x.id, 20), riotId: str(x.riotId, 40), rank: RANKS.includes(x.rank) ? x.rank : 'Unranked', role: ROLES.includes(x.role) ? x.role : 'Flex', agent: str(x.agent, 20), card: cardId(x.card), party: str(x.party, 40), teamId: x.teamId ? str(x.teamId, 20) : null })), description: str(t.description, 4000), startDate: str(t.startDate, 40),
       stream: httpUrl(t.stream), archived: !!t.archived, championName: str(t.championName, 60),
       rules: str(t.rules, 4000), prizes: str(t.prizes, 1500), waitlist: t.waitlist !== false, checkin: { from: +(t.checkin && t.checkin.from) || 0, to: +(t.checkin && t.checkin.to) || 0 },
       news: (Array.isArray(t.news) ? t.news : []).slice(0, 20).map(n => ({ id: str(n.id, 20), at: +n.at || 0, title: str(n.title, 120), body: str(n.body, 1500) })),
@@ -64,6 +64,15 @@ async function getMapArt() {
   return mapArt.data;
 }
 
+// Valorant player-card catalogue (valorant-api.com, no key) + image proxy with disk cache
+const VAPI = () => (process.env.VALORANT_API_BASE || 'https://valorant-api.com').replace(/\/+$/, ''), VMEDIA = () => (process.env.VALORANT_MEDIA_BASE || 'https://media.valorant-api.com').replace(/\/+$/, '');
+const getBuf = (url, max) => new Promise(resolve => { const lib = url.startsWith('https') ? require('https') : require('http'); const req = lib.get(url, { timeout: 8000 }, res => { if (res.statusCode !== 200) { res.resume(); return resolve(null); } const ch = []; let n = 0; res.on('data', c => { n += c.length; if (n > max) { req.destroy(); resolve(null); } else ch.push(c); }); res.on('end', () => resolve(Buffer.concat(ch))); }); req.on('timeout', () => req.destroy()); req.on('error', () => resolve(null)); });
+let cardCat = { at: 0, data: [] };
+async function getCards() {
+  if (Date.now() - cardCat.at > (cardCat.data.length ? 864e5 : 6e5)) { const b = await getBuf(VAPI() + '/v1/playercards', 5e6); let d = null; try { d = JSON.parse(b.toString()).data.map(c => ({ id: c.uuid, name: c.displayName })).filter(c => c.id && c.name); } catch {} cardCat = { at: Date.now(), data: d && d.length ? d : cardCat.data }; }
+  return cardCat.data;
+}
+const CARD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, cardId = v => (CARD_ID.test(String(v || '')) ? String(v).toLowerCase() : '');
 const STARTED = Date.now();
 const httpUrl = v => (/^https?:\/\/[^\s"'<>]{1,300}$/.test(v || '') ? v : '');
 // the shared browser library, loaded once so the server can do the same time-zone maths as the pages
@@ -165,6 +174,15 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/api/admin/info' && req.method === 'GET') { if (!admin()) return; const pt = server.address().port; return json(200, { port: pt, urls: lanAddresses().map(a => `http://${a}:${pt}`) }); }
       if (await discord.handle(req, res, p, { json, readBody, admin })) return;
       if (await veto.handle(req, res, p, { json, readBody, admin, over, ip })) return;
+      if (p === '/api/cards' && req.method === 'GET') { const d = await getCards(); res.setHeader('Cache-Control', 'public, max-age=3600'); return json(200, d); }
+      { const cm = p.match(/^\/api\/card\/([0-9a-fA-F-]{36})\/(small|wide|large)\.png$/);
+        if (cm && req.method === 'GET') {
+          const id = cardId(cm[1]); if (!id) return json(404, { error: 'not found' });
+          const f = path.join(dataDir, 'cards', id + '-' + cm[2] + '.png'); let buf = null;
+          try { buf = fs.readFileSync(f); } catch {}
+          if (!buf) { buf = await getBuf(`${VMEDIA()}/playercards/${id}/${cm[2]}art.png`, 3e6); if (!buf || buf[0] !== 0x89) return json(404, { error: 'not found' }); try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, buf); } catch {} }
+          res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=604800, immutable' }); return res.end(buf);
+        } }
       if (p === '/api/maps' && req.method === 'GET') { const d = await getMapArt(); res.setHeader('Cache-Control', 'public, max-age=3600'); return json(200, d); }
       if (p === '/healthz') return json(200, { ok: true });
       if (p === '/api/state' && req.method === 'GET') return json(200, { tournaments: db.tournaments, signupCounts: Object.fromEntries(db.tournaments.map(t => [t.id, db.signups.filter(s => s.tid === t.id).length])) });
@@ -176,7 +194,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         if (b.website) return json(200, { ok: true }); // honeypot
         const t = db.tournaments.find(x => x.id === b.tid);
         if (!t || !t.signupsOpen) return json(400, { error: 'Signups are closed.' });
-        const party = str(b.party, 40).trim(), teamName = str(b.teamName, 40).trim(), riotId = str(b.riotId, 40).trim(), discordIn = str(b.discord, 60).trim(), agent = str(b.agent, 20).trim(), note = str(b.note, 200).trim(), proof = httpUrl(str(b.proof, 300).trim());
+        const party = str(b.party, 40).trim(), teamName = str(b.teamName, 40).trim(), riotId = str(b.riotId, 40).trim(), discordIn = str(b.discord, 60).trim(), agent = str(b.agent, 20).trim(), note = str(b.note, 200).trim(), proof = httpUrl(str(b.proof, 300).trim()), card = cardId(b.card);
         const rank = RANKS.includes(b.rank) ? b.rank : 'Unranked', role = ROLES.includes(b.role) ? b.role : 'Flex';
         if (!RIOT_ID.test(riotId)) return json(400, { error: 'Enter your Riot ID like Name#TAG.' });
         const dv = discord.verifiedUser(req);
@@ -191,7 +209,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         let waitlist = false;
         if (taken >= cap) { if (t.waitlist === false || taken >= cap + 20) return json(400, { error: 'Signups are full.' }); waitlist = true; }
         const token = crypto.randomBytes(12).toString('base64url');
-        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord: discordName, discordId: dv ? dv.id : '', rank, role, agent, note, proof, party, teamName, token, waitlist, at: Date.now() }); persist(); broadcast();
+        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord: discordName, discordId: dv ? dv.id : '', rank, role, agent, note, proof, card, party, teamName, token, waitlist, at: Date.now() }); persist(); broadcast();
         return json(200, { ok: true, me: token, waitlist, position: waitlist ? taken - cap + 1 : 0 });
       }
       if (p === '/api/signups' && req.method === 'GET') { if (!admin()) return; return json(200, db.signups.map(x => ({ ...x, checkedIn: checkins[x.token] || 0 }))); }

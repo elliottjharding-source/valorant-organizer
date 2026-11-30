@@ -34,7 +34,8 @@ async function lookup(riotId) {
   const ad = (acct.body && acct.body.data) || {}, region = String(ad.region || 'ap').toLowerCase().replace(/[^a-z]/g, '') || 'ap';
   const mmr = await get(`/valorant/v3/mmr/${en(region)}/pc/${en(name)}/${en(tag)}`); if (mmr.status !== 200) fail(mmr);
   const r = parseMmr((mmr.body && mmr.body.data) || {});
-  const v = { riotId: name + '#' + tag, ...r, level: ad.account_level ?? null, region, at: Date.now(), profileUrl: `https://tracker.gg/valorant/profile/riot/${en(name)}%23${en(tag)}/overview` };
+  const cd = ad.card && (typeof ad.card === 'string' ? ad.card : ad.card.id), v = { riotId: name + '#' + tag, ...r,  level: ad.account_level ?? null, region, at: Date.now(), profileUrl: `https://tracker.gg/valorant/profile/riot/${en(name)}%23${en(tag)}/overview` };
+  if (/^[0-9a-f-]{36}$/i.test(cd || '')) v.card = cd.toLowerCase();
   cache.set(id, { v, at: Date.now() }); return v;
 }
 module.exports = { lookup, parseMmr, baseRank, configured: () => !!key() };

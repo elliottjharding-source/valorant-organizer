@@ -170,6 +170,7 @@ const tabs={
   <div class="two"><div><label>Current rank</label><select name="rank">${o(VT.RANKS,'Unranked')}</select></div><div><label>Preferred role</label><select name="role">${o(VT.ROLES,'Flex')}</select></div></div>
   <label>Main agent <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="agent" list="ag" maxlength="20"><datalist id="ag">${VT.AGENTS.map(a=>`<option value="${a}">`).join('')}</datalist>
   <div class="two"><div><label>Party name <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="party" maxlength="40" placeholder="Same as your friends"></div><div><label>Team name <span style="text-transform:none;letter-spacing:0">(full 5-stacks)</span></label><input name="teamName" maxlength="40"></div></div>
+  <label>Player card <span style="text-transform:none;letter-spacing:0">(optional: your in-game banner)</span></label><input type="hidden" name="card"><div id="cpick"><input id="cq" placeholder="Search your card name…" autocomplete="off"><div id="cgrid" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;max-height:220px;overflow:auto"></div></div>
   <label>Rank proof <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="proof" type="url" maxlength="300" placeholder="Link to a screenshot of your in-game rank (Imgur, Discord, etc.)">
   <label>Notes <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="note" maxlength="200" placeholder="Availability, anything the organiser should know">
   <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;width:1px" aria-hidden="true">
@@ -208,6 +209,13 @@ async function loadDS(){try{DS=await (await fetch('/api/discord/status')).json()
 {const q=new URLSearchParams(location.search).get('discord');if(q){msg=q==='ok'?'':q;history.replaceState(null,'',location.pathname+'#signup')}}
 $('#pd').onclick=e=>{if(e.target.closest('.close')||e.target===$('#pd'))$('#pd').close()};
 document.addEventListener('submit',e=>{if(e.target.id==='fm'){e.preventDefault();FQ=$('#fq').value;render();return}});
+let CARDS=null;
+async function cardGrid(q){const g=document.getElementById('cgrid');if(!g)return;if(!CARDS){try{CARDS=await (await fetch('/api/cards')).json()}catch{CARDS=[]}}
+  q=(q||'').toLowerCase().trim();const sel=document.querySelector('#su [name=card]').value,l=CARDS.filter(c=>!q||c.name.toLowerCase().includes(q)).slice(0,q?60:30);
+  g.innerHTML=l.length?l.map(c=>`<button type="button" data-cid="${esc(c.id)}" title="${esc(c.name)}" style="padding:0;border:2px solid ${c.id===sel?'var(--red)':'transparent'};border-radius:6px;background:none;cursor:pointer"><img loading="lazy" src="/api/card/${esc(c.id)}/small.png" width="64" height="64" alt="${esc(c.name)}" style="display:block;border-radius:4px"></button>`).join(''):'<span class="mut">No cards found.</span>'}
+document.addEventListener('input',e=>{if(e.target.id==='cq')cardGrid(e.target.value)});
+document.addEventListener('focusin',e=>{if(e.target.id==='cq'&&!e.target.dataset.l){e.target.dataset.l=1;cardGrid('')}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-cid]');if(!b||!b.closest('#cgrid'))return;document.querySelector('#su [name=card]').value=b.dataset.cid;cardGrid(document.getElementById('cq').value)});
 document.addEventListener('submit',async e=>{if(e.target.id!=='su')return;e.preventDefault();const f=e.target,b={tid:cur};new FormData(f).forEach((v,k)=>b[k]=v);
   const r=await fetch('/api/signups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
   const j=await r.json();

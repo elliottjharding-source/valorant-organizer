@@ -88,5 +88,5 @@ All server state lives in `DATA_DIR` (tournaments, signups, Discord links, daily
 - **Schedule tab + calendar feed**: `/calendar.ics?t=<tournament id>` (also `webcal://`) keeps every match in players' calendars up to date.
 - **Version history**: Settings → Version history. Snapshots every ≥5 minutes (newest 60 kept); restoring snapshots the current data first.
 - **Duplicate / archive**: Settings → Duplicate this tournament; tick "Archived" to move it to "Past tournaments" on the public site.
-- **Player cards**: `/card.html?t=<tournament>&p=<player id>` draws a downloadable PNG card (rank, role, K/D, ACS, record, team colours); linked from every player profile.
+- **Player cards**: players can pick their real in-game player card (catalogue from valorant-api.com, no key) when signing up; with a HenrikDev key the lookup also detects it. `/card.html?t=<tournament>&p=<player id>` draws a downloadable PNG card with that art, and it appears on player profiles.
 - **Stream + VOD links**: a stream link adds a "Watch live" button; each match can have a VOD link shown on the Schedule tab.

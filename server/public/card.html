@@ -17,10 +17,13 @@ function fit(x,t,max,w,font,sz){let s=sz;do{x.font=font.replace('#',s);s-=2}whil
   x.fillStyle=col;x.globalAlpha=.18;x.beginPath();x.moveTo(1080,0);x.lineTo(1080,700);x.lineTo(380,0);x.fill();x.globalAlpha=1;
   x.fillStyle=col;x.fillRect(0,0,1080,16);x.fillStyle=rc;x.fillRect(0,1334,1080,16);
   const lg=await img(tm.logo);if(lg){x.drawImage(lg,880,60,140,140)}
+  const cardArt=p.card?await img('/api/card/'+p.card+'/large.png'):null;
   x.fillStyle='#8b97a3';x.font='bold 30px sans-serif';x.fillText((t.name||'').toUpperCase().slice(0,34),60,100);
   x.fillStyle=col;x.font='bold 34px sans-serif';x.fillText((o.team||'FREE AGENT').toUpperCase().slice(0,26),60,150);
-  x.fillStyle=rc;x.globalAlpha=.9;x.beginPath();x.arc(540,470,230,0,7);x.fill();x.globalAlpha=1;x.fillStyle='#0a1118';x.beginPath();x.arc(540,470,214,0,7);x.fill();
-  x.fillStyle='#fff';x.textAlign='center';x.font='bold 260px sans-serif';x.fillText((p.riotId||'?')[0].toUpperCase(),540,565);
+  x.textAlign='center';
+  if(cardArt){const h=540,w=h*cardArt.width/cardArt.height;x.save();x.shadowColor=rc;x.shadowBlur=40;x.fillStyle=rc;x.fillRect(540-w/2-6,164,w+12,h+12);x.restore();x.drawImage(cardArt,540-w/2,170,w,h)}
+  else{x.fillStyle=rc;x.globalAlpha=.9;x.beginPath();x.arc(540,470,230,0,7);x.fill();x.globalAlpha=1;x.fillStyle='#0a1118';x.beginPath();x.arc(540,470,214,0,7);x.fill();
+  x.fillStyle='#fff';x.font='bold 260px sans-serif';x.fillText((p.riotId||'?')[0].toUpperCase(),540,565)}
   const [nm,tag]=(p.riotId||'').split('#');x.fillStyle='#fff';x.font=fit(x,nm,0,960,'900 #px sans-serif',110);x.fillText(nm.toUpperCase(),540,830);
   x.fillStyle='#8b97a3';x.font='bold 38px sans-serif';x.fillText(tag?'#'+tag:'',540,880);
   x.fillStyle=rc;x.font='900 44px sans-serif';x.fillText((p.rank||'Unranked').toUpperCase()+(p.role?'  ·  '+p.role.toUpperCase():''),540,950);

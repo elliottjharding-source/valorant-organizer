@@ -335,3 +335,14 @@ test('signup keeps an https rank-proof link and drops other schemes', async () =
   const [, l] = await J('/api/signups', { headers: ADM });
   assert.equal(l.find(x => x.riotId === 'Pru#OCE1').proof, 'https://i.imgur.com/a.png'); assert.equal(l.find(x => x.riotId === 'Bad#OCE2').proof, '');
 });
+
+test('player card ids are validated and travel with signups', async () => {
+  await publish([{ id: 'tc', name: 'Cards', signupsOpen: true, teams: [], players: [], matches: [] }]);
+  await post('/api/signups', { tid: 'tc', riotId: 'Cardy#OCE1', discord: 'c1', rank: 'Gold', role: 'Flex', card: '1711D20D-4B1C-C64A-14BE-D4AE58A457C6' });
+  await post('/api/signups', { tid: 'tc', riotId: 'Evil#OCE2', discord: 'c2', rank: 'Gold', role: 'Flex', card: '../../etc/passwd' });
+  const [, l] = await J('/api/signups', { headers: ADM });
+  assert.equal(l.find(x => x.riotId === 'Cardy#OCE1').card, '1711d20d-4b1c-c64a-14be-d4ae58a457c6'); assert.equal(l.find(x => x.riotId === 'Evil#OCE2').card, '');
+  assert.equal((await fetch(B + '/api/card/not-a-uuid/large.png')).status, 404);
+  await publish([{ id: 'tc', name: 'Cards', teams: [], players: [{ id: 'p1', riotId: 'A#B', card: '1711d20d-4b1c-c64a-14be-d4ae58a457c6' }, { id: 'p2', riotId: 'C#D', card: 'bad' }], matches: [] }]);
+  const t = (await J('/api/state'))[1].tournaments.find(x => x.id === 'tc'); assert.equal(t.players[0].card, '1711d20d-4b1c-c64a-14be-d4ae58a457c6'); assert.equal(t.players[1].card, '');
+});
