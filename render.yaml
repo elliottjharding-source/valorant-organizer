@@ -21,3 +21,12 @@ services:
         sync: false
       - key: DISCORD_VERIFIED_ROLE_ID
         sync: false
+
+# --- Persistent storage (needs a paid plan; the free plan cannot attach a disk) -------------------------
+# Change `plan: free` above to `plan: starter`, add the next two env vars and the disk, then redeploy:
+#      - key: DATA_DIR
+#        value: /data
+#    disk:
+#      name: data
+#      mountPath: /data
+#      sizeGB: 1

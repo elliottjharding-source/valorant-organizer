@@ -62,3 +62,9 @@ Choose the format when creating a tournament (or in Settings before generating t
 - **Seeding** — by average rank, team-list order, or random.
 - **Forfeit** — record a walkover from the match panel.
 The same engine (`server/public/vt.js`) drives the organizer panel, public site, overlays and autopilot, and is covered by `npm test` (hundreds of randomised tournaments).
+
+## Data safety (persistent storage)
+All server state lives in `DATA_DIR` (tournaments, signups, Discord links, daily backups). The organizer panel checks this on load and shows a warning if `DATA_DIR` is on the container's temporary filesystem (it compares the disk the folder is on with the root disk; `GET /api/admin/storage` returns the details).
+- **Render free plan: no persistent disk** — everything in `DATA_DIR` is wiped on every deploy and whenever the free instance spins down/restarts. Your organizer data is mirrored in the organizer's browser and restored on the next login, but **signups are not**.
+- **Fix:** use a paid Render plan with a Disk (e.g. mount `/data`, size 1 GB) and set `DATA_DIR=/data` (a ready-made block is commented in `render.yaml`), or self-host with the Docker package (`deploy/`), where `./data` is a volume.
+- **Saving:** the organizer panel writes to the server only when something changed, one request at a time, retries with backoff, shows ✓ Saved in the corner, and never writes if its first read of the server failed.

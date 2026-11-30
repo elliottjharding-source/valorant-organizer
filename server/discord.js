@@ -162,65 +162,84 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
   }
   // ---- one-click server layout + shareable template ----
   const P = { view: 1024, send: 2048, history: 65536, connect: 1048576, speak: 2097152, manageMsg: 8192, manageCh: 16 };
-  async function buildServer({ gate, site }) {
-    const c = eff(), g = c.guildId, st = store.setup = store.setup || { roles: {}, channels: {}, categories: {} }, made = [], reused = [];
+  // Build my server (rebuild=false): creates what's missing, leaves what exists alone.
+  // Rebuild existing server (rebuild=true): also PATCHes names, colours, topics, permission overwrites and parents of the
+  // roles/categories/channels that already exist, reorders channels, reposts the rules/how-to messages if they're gone,
+  // and refreshes the bot's About Me. It never deletes anything.
+  async function buildServer({ gate, site, rebuild }) {
+    const c = eff(), g = c.guildId, st = store.setup = store.setup || { roles: {}, channels: {}, categories: {} }, made = [], reused = [], patched = [], notes = [];
     const roles = await bot('GET', `/guilds/${g}/roles`), chans = await bot('GET', `/guilds/${g}/channels`);
     const role = async (key, name, color, perms, hoist) => {
+      const body = { name, color, hoist: !!hoist, mentionable: true, permissions: String(perms || 0) };
       let r = (roles || []).find(x => x.id === st.roles[key]) || (roles || []).find(x => x.name === name);
-      if (r) { st.roles[key] = r.id; reused.push('role ' + name); return r.id; }
-      r = await bot('POST', `/guilds/${g}/roles`, { name, color, hoist: !!hoist, mentionable: true, permissions: String(perms || 0) });
+      if (r) { st.roles[key] = r.id; if (rebuild) { await bot('PATCH', `/guilds/${g}/roles/${r.id}`, body); patched.push('role ' + name); } else reused.push('role ' + name); return r.id; }
+      r = await bot('POST', `/guilds/${g}/roles`, body);
       roles.push(r); st.roles[key] = r.id; made.push('role ' + name); return r.id;
     };
     const everyone = g, me = c.clientId;
     const organizer = await role('organizer', 'Organizer', 0xff4655, P.manageMsg | P.manageCh, true);
-    const caster = await role('caster', 'Caster', 0x2fd0c8, 0, true);
-    const captain = await role('captain', 'Captain', 0xf5b942, 0, true);
+    await role('caster', 'Caster', 0x2fd0c8, 0, true);
+    await role('captain', 'Captain', 0xf5b942, 0, true);
     const verified = await role('verified', 'Verified', 0x3ddc97, 0, false);
+    const vhc = String(P.view | P.send | P.history);
+    // the bot is a MEMBER overwrite (type 1), the roles are role overwrites (type 0)
     const botAllow = { id: me, type: 1, allow: String(P.view | P.send | P.history | P.manageMsg) };
-    const staffAllow = { id: organizer, type: 0, allow: String(P.view | P.send | P.history | P.manageMsg) };
-    const hide = (...ids) => [{ id: everyone, type: 0, deny: String(P.view) }, ...ids.map(id => ({ id, type: 0, allow: String(P.view | P.send | P.history) }))];
-    const cat = async (key, name, ow) => {
-      let ch = (chans || []).find(x => x.id === st.categories[key]) || (chans || []).find(x => x.type === 4 && x.name.toLowerCase() === name.toLowerCase());
-      if (ch) { st.categories[key] = ch.id; reused.push('category ' + name); return ch.id; }
-      ch = await bot('POST', `/guilds/${g}/channels`, { name, type: 4, permission_overwrites: ow || [] }); chans.push(ch); st.categories[key] = ch.id; made.push('category ' + name); return ch.id;
-    };
-    const chan = async (key, name, type, parent, extra = {}) => {
-      let ch = (chans || []).find(x => x.id === st.channels[key]) || (chans || []).find(x => x.type === type && x.name === name && x.parent_id === parent);
-      if (ch) { st.channels[key] = ch.id; reused.push('#' + name); return ch.id; }
-      ch = await bot('POST', `/guilds/${g}/channels`, { name, type, parent_id: parent, ...extra }); chans.push(ch); st.channels[key] = ch.id; made.push((type === 2 ? '🔊 ' : '#') + name); return ch.id;
-    };
+    const orgAllow = { id: organizer, type: 0, allow: vhc };
     const readOnly = [{ id: everyone, type: 0, deny: String(P.send) }, { id: organizer, type: 0, allow: String(P.send) }, botAllow];
-    const gated = gate ? [{ id: everyone, type: 0, deny: String(P.view) }, { id: verified, type: 0, allow: String(P.view | P.send | P.history) }, { id: organizer, type: 0, allow: String(P.view | P.send | P.history) }, botAllow] : [];
-    const gatedRO = gate ? [{ id: everyone, type: 0, deny: String(P.view | P.send) }, { id: verified, type: 0, allow: String(P.view | P.history) }, { id: organizer, type: 0, allow: String(P.view | P.send | P.history) }, botAllow] : readOnly;
-    const info = await cat('info', '📌 INFO'), tour = await cat('tournament', '🏆 TOURNAMENT', gatedRO), comm = await cat('community', '💬 COMMUNITY', gated), voice = await cat('voice', '🔊 VOICE', gated), staff = await cat('staff', '🔒 STAFF', hide(organizer, me));
+    const gated = gate ? [{ id: everyone, type: 0, deny: String(P.view) }, { id: verified, type: 0, allow: vhc }, orgAllow, botAllow] : [];
+    const gatedRO = gate ? [{ id: everyone, type: 0, deny: String(P.view | P.send) }, { id: verified, type: 0, allow: String(P.view | P.history) }, { id: organizer, type: 0, allow: vhc }, botAllow] : readOnly;
+    const staffOw = [{ id: everyone, type: 0, deny: String(P.view) }, orgAllow, botAllow];
+    const find = (key, bucket, pred) => (chans || []).find(x => x.id === st[bucket][key]) || (chans || []).find(pred);
+    const cat = async (key, name, ow) => {
+      const ch = find(key, 'categories', x => x.type === 4 && x.name.toLowerCase() === name.toLowerCase());
+      if (ch) { st.categories[key] = ch.id; if (rebuild) { await bot('PATCH', `/channels/${ch.id}`, { name, permission_overwrites: ow || [] }); patched.push('category ' + name); } else reused.push('category ' + name); return ch.id; }
+      const n = await bot('POST', `/guilds/${g}/channels`, { name, type: 4, permission_overwrites: ow || [] }); chans.push(n); st.categories[key] = n.id; made.push('category ' + name); return n.id;
+    };
+    // ow: overwrites for a channel that should differ from its category (omitted on create = synced with the category)
+    const chan = async (key, name, type, parent, extra = {}, catOw) => {
+      const ch = find(key, 'channels', x => x.type === type && x.name === name && x.parent_id === parent);
+      if (ch) {
+        st.channels[key] = ch.id;
+        if (rebuild) { const body = { name, parent_id: parent, permission_overwrites: extra.permission_overwrites || catOw || [] }; if (type === 0) body.topic = extra.topic || ''; await bot('PATCH', `/channels/${ch.id}`, body); patched.push((type === 2 ? '🔊 ' : '#') + name); } else reused.push((type === 2 ? '🔊 ' : '#') + name);
+        return ch.id;
+      }
+      const n = await bot('POST', `/guilds/${g}/channels`, { name, type, parent_id: parent, ...extra }); chans.push(n); st.channels[key] = n.id; made.push((type === 2 ? '🔊 ' : '#') + name); return n.id;
+    };
+    const info = await cat('info', '📌 INFO'), tour = await cat('tournament', '🏆 TOURNAMENT', gatedRO), comm = await cat('community', '💬 COMMUNITY', gated), voice = await cat('voice', '🔊 VOICE', gated), staff = await cat('staff', '🔒 STAFF', staffOw);
     const rules = await chan('rules', 'welcome-and-rules', 0, info, { topic: 'Read this first.', permission_overwrites: readOnly });
     const ann = await chan('announcements', 'announcements', 0, info, { topic: 'Teams, brackets and results appear here automatically.', permission_overwrites: readOnly });
     const how = await chan('how-to-join', 'how-to-join', 0, info, { topic: 'How to sign up and verify.', permission_overwrites: readOnly });
-    await chan('match-links', 'match-links', 0, tour, { topic: 'Live links to every match and map veto.', permission_overwrites: gate ? gatedRO : readOnly });
-    await chan('results', 'results', 0, tour, { topic: 'Final scores.', permission_overwrites: gate ? gatedRO : readOnly });
-    await chan('general', 'general', 0, comm, { topic: 'Chat.' });
-    await chan('find-a-team', 'find-a-team', 0, comm, { topic: 'Looking for a duo, trio or full team? Post here.' });
-    await chan('support', 'support', 0, comm, { topic: 'Questions for the organisers.' });
-    await chan('lobby', 'Lobby', 2, voice); await chan('watch', 'Watch party', 2, voice);
-    await chan('staff-chat', 'staff', 0, staff); await chan('disputes', 'disputes', 0, staff, { topic: 'Score disputes and escalations.' });
-    st.builtAt = Date.now(); save();
-    // welcome posts (only the first time)
-    if (made.some(m => m === '#welcome-and-rules')) {
-      const verifyUrl = site + '/auth/discord';
-      await bot('POST', `/channels/${rules}/messages`, { content: `# Welcome 👋
-**Rules**
-1. Be respectful — no harassment, hate or cheating.
-2. Use your real Riot ID on signups.
-3. Captains: report scores honestly; both captains must agree.
-4. Organisers have the final say on disputes.
-5. Have fun — GG.` });
-      await bot('POST', `/channels/${how}/messages`, { content: `# How to join
-1. **Verify with Discord** on the tournament site (it also adds you here).
-2. Fill in your Riot ID, rank and role. Playing with friends? Use the same *party name*.
-3. Wait for teams — you'll get your team role and private channels.
-4. Captains get a DM with the map-veto link before each match.`, components: [linkRow([['Verify & sign up', site + '/'], ['Verify with Discord', verifyUrl]])] });
+    await chan('match-links', 'match-links', 0, tour, { topic: 'Live links to every match and map veto.', permission_overwrites: gatedRO });
+    await chan('results', 'results', 0, tour, { topic: 'Final scores.', permission_overwrites: gatedRO });
+    await chan('general', 'general', 0, comm, { topic: 'Chat.' }, gated);
+    await chan('find-a-team', 'find-a-team', 0, comm, { topic: 'Looking for a duo, trio or full team? Post here.' }, gated);
+    await chan('support', 'support', 0, comm, { topic: 'Questions for the organisers.' }, gated);
+    await chan('lobby', 'Lobby', 2, voice, {}, gated); await chan('watch', 'Watch party', 2, voice, {}, gated);
+    await chan('staff-chat', 'staff', 0, staff, {}, staffOw); await chan('disputes', 'disputes', 0, staff, { topic: 'Score disputes and escalations.' }, staffOw);
+    // reorder: categories in order, channels in order inside each category
+    let reordered = false;
+    if (rebuild) {
+      const order = [['info', ['rules', 'announcements', 'how-to-join']], ['tournament', ['match-links', 'results']], ['community', ['general', 'find-a-team', 'support']], ['voice', ['lobby', 'watch']], ['staff', ['staff-chat', 'disputes']]];
+      const body = []; order.forEach(([ck, kids], ci) => { body.push({ id: st.categories[ck], position: ci }); kids.forEach((k, ki) => body.push({ id: st.channels[k], position: ki, parent_id: st.categories[ck] })); });
+      try { await bot('PATCH', `/guilds/${g}/channels`, body); reordered = true; } catch (e) { notes.push('Could not reorder channels: ' + e.message); }
     }
-    return { made, reused, verifiedRole: verified, announce: ann };
+    st.builtAt = Date.now(); save();
+    // rules + how-to: post if the bot's message isn't there (never duplicates, never deletes)
+    const posted = [];
+    const ensureMsg = async (ch, marker, payload) => {
+      let have = true;
+      try { const msgs = await bot('GET', `/channels/${ch}/messages?limit=50`); have = (msgs || []).some(m => m.author && m.author.id === me && String(m.content || '').startsWith(marker)); }
+      catch { have = made.some(m => m === '#welcome-and-rules' || m === '#how-to-join'); /* can't read history: only post into channels created just now */ }
+      if (!have) { await bot('POST', `/channels/${ch}/messages`, payload); posted.push(marker.replace(/^# /, '')); }
+    };
+    const verifyUrl = site + '/auth/discord';
+    await ensureMsg(rules, '# Welcome', { content: `# Welcome 👋\n**Rules**\n1. Be respectful — no harassment, hate or cheating.\n2. Use your real Riot ID on signups.\n3. Captains: report scores honestly; both captains must agree.\n4. Organisers have the final say on disputes.\n5. Have fun — GG.` });
+    await ensureMsg(how, '# How to join', { content: `# How to join\n1. **Verify with Discord** on the tournament site (it also adds you here).\n2. Fill in your Riot ID, rank and role. Playing with friends? Use the same *party name*.\n3. Wait for teams — you'll get your team role and private channels.\n4. Captains get a DM with the map-veto link before each match.`, components: [linkRow([['Verify & sign up', site + '/'], ['Verify with Discord', verifyUrl]])] });
+    // bot "About Me"
+    let botDescription = 'skipped';
+    try { await bot('PATCH', '/applications/@me', { description: `Valorant OCE Tournament Maker — sign up and verify: ${site}\n/verify link your Discord · /invite server invite · /team your team, next match and party code`.slice(0, 400) }); botDescription = 'updated'; }
+    catch (e) { botDescription = 'failed: ' + e.message; }
+    return { made, reused, patched, reordered, posted, botDescription, notes, verifiedRole: verified, announce: ann };
   }
   async function makeTemplate() {
     const g = eff().guildId; let tpl;
@@ -304,7 +323,7 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
       try {
         if (p === '/api/admin/discord/commands' && req.method === 'POST') { await bot('PUT', `/applications/${c.clientId}/guilds/${c.guildId}/commands`, COMMANDS); return h.json(200, { ok: true }), true; }
         if (p === '/api/admin/discord/invite' && req.method === 'POST') return h.json(200, { invite: await makeInvite() }), true;
-        if (p === '/api/admin/discord/build' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 2e3)); return h.json(200, await buildServer({ gate: !!b.gate, site })), true; }
+        if (p === '/api/admin/discord/build' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 2e3)); return h.json(200, await buildServer({ gate: !!b.gate, site, rebuild: !!b.rebuild })), true; }
         if (p === '/api/admin/discord/template' && req.method === 'POST') return h.json(200, { url: await makeTemplate() }), true;
         if (p === '/api/admin/discord/announce' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 4e3)); await announceText(b.text || ''); return h.json(200, { ok: true }), true; }
         if (p === '/api/admin/discord/veto-notify' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e4)); return h.json(200, await vetoNotify(String(b.mid || ''), base(req))), true; }

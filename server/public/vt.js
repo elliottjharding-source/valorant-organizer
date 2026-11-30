@@ -184,5 +184,25 @@
     return [['Winners bracket', 'W'], ['Losers bracket', 'L'], ['Grand final', 'G']].map(([title, br]) => ({ title, cols: group(vis.filter(m => m.br === br), m => m.rd) })).filter(s => s.cols.length);
   }
 
-  g.VT = { generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
+  // Public-page description written from the tournament's own settings. Used whenever the organiser
+  // leaves the Description box empty, so it always matches the current format, dates and rules.
+  function autoDescription(t, opt = {}) {
+    const f = fmtOf(t), teams = t.maxTeams ?? 16, players = t.maxPlayers ?? 50, tz = okTz(t.tz || DEF_TZ);
+    const finalName = f === 'double' ? 'grand final' : 'final';
+    const lines = [`${t.name} is a ${FORMATS[f].toLowerCase()} Valorant tournament for up to ${teams} teams (${players} players max).`];
+    if (f === 'double') lines.push('Every team gets a second chance: lose once and you drop to the lower bracket; lose twice and you\'re out.');
+    if (f === 'rr') lines.push('Every team plays every other team; the standings decide the winner.');
+    lines.push(f === 'rr' ? `All matches are best of ${t.bo}.` : `Matches are best of ${t.bo}, and the ${finalName} is best of ${t.finalsBo}.`);
+    const start = t.startDate ? when(t.startDate, tz) : '';
+    if (start) lines.push(`Starts ${start}.`);
+    lines.push('', 'How it works');
+    if (t.signupsOpen) lines.push(t.requireDiscord ? '• Sign up on this page — verify with Discord first; it adds you to the server.' : '• Sign up on this page with your Riot ID, rank and role.');
+    else lines.push('• Signups are not open yet — check back soon.');
+    lines.push('• Playing with friends? Use the same party name and you\'ll be put on the same team.');
+    if (t.requireDiscord || opt.discord) lines.push('• Once teams are set you get your team role and private team channels in Discord.');
+    lines.push('• Before each match, captains do the map veto and get the party code.');
+    lines.push('• Both captains report the score after the match.');
+    return lines.join('\n');
+  }
+  g.VT = { autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
 })(window);

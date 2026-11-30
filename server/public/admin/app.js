@@ -10,10 +10,15 @@ const D = window.desk || null;
 let S = (() => { try { const raw = (D && D.loadData()) || localStorage.getItem(KEY); const s = JSON.parse(raw); if (s && s.list) return s; } catch {} return { list: [], cur: null, tab: 'teams', allMaps: ALL_MAPS.slice() }; })();
 if (window.__locked) throw new Error('locked');
 S.allMaps = S.allMaps || ALL_MAPS.slice();
+S.tab = S.tab || 'overview';
 S.list.forEach(t => { t.players = t.players || []; t.maxPlayers = t.maxPlayers ?? 50; t.pool = t.pool || DEFAULT_POOL.slice();
   if (!t.players.length) t.teams.forEach(tm => String(tm.players || '').split('\n').map(x => x.trim()).filter(Boolean).forEach(r => t.players.push({ id: uid(), riotId: r, discord: '', rank: 'Unranked', role: 'Flex', agent: '', teamId: tm.id })));
   t.teams.forEach(tm => { tm.players = ''; }); });
 S.obs = S.obs || { host: 'localhost', port: 4455, password: '', auto: true, record: true, gameScene: '', breakScene: '', autoconnect: false };
+async function dBuildRun(rebuild) { dResult = (rebuild ? 'Rebuilding' : 'Building') + '… this takes a few seconds'; render(); try { const r = await api('/api/admin/discord/build', { method: 'POST', body: JSON.stringify({ gate: !!($('#dgate') && $('#dgate').checked), rebuild }) }); dResult = `Server ${rebuild ? 'rebuilt' : 'ready'}.\nCreated: ${r.made.length ? r.made.join(', ') : 'nothing new'}\n${rebuild ? 'Updated: ' + r.patched.length + ' roles/channels' + (r.reordered ? ' (channels reordered)' : '') : 'Already existed: ' + r.reused.length}\nMessages posted: ${r.posted.length ? r.posted.join(', ') : 'none needed'}\nBot About Me: ${r.botDescription}${r.notes.length ? '\n' + r.notes.join('\n') : ''}\n\nVerified role id: ${r.verifiedRole}\nThe site now uses it automatically (no Render change needed).`; dcfg = null; } catch (e) { dResult = 'Failed: ' + e.message + (/403|Missing/.test(e.message) ? '\n(Give the bot role Administrator or Manage Roles + Manage Channels, and put it above the roles it manages.)' : ''); } render(); }
+let storageInfo = null;
+async function checkStorage() { try { storageInfo = await D.storage(); render(); } catch {} }
+const storageBanner = () => (storageInfo && storageInfo.persistent === 'no' ? `<div class="card" style="border-color:var(--amb)"><b style="color:var(--amb)">⚠ The server is storing data on temporary storage.</b> <span class="mut">Tournaments and — especially — <b>signups are lost whenever the server restarts or redeploys</b> (${storageInfo.render ? 'Render free plan: no persistent disk is attached' : 'no separate disk/volume is mounted at ' + esc(storageInfo.dataDir)}). Your tournaments are mirrored in this browser, but signups are not. To fix it, attach a persistent disk and set <span class="code">DATA_DIR</span> to its mount path (see the README, “Data safety”).</span></div>` : '');
 let vetoStore = {}, cvMsg = {};
 async function cvNotify(mid) {
   save(); await new Promise(r => setTimeout(r, 800));
@@ -34,7 +39,7 @@ let dcfg = null, dResult = '';
 function loadDcfg() { api('/api/admin/discord/config').then(c => { dcfg = c; if (S.tab === 'discord') render(); }).catch(e => { dcfg = { enabled: false, set: {}, redirectUrl: '', interactionsUrl: '', botInviteUrl: '', error: e.message }; if (S.tab === 'discord') render(); }); }
 let pmodal = null, statSort = 'acs'; const sel = new Set();
 let modal = null; // open match id
-const save = () => { const j = JSON.stringify(S); try { D ? D.saveData(j) : localStorage.setItem(KEY, j); } catch {} schedulePush(); };
+const save = () => { const j = JSON.stringify({ ...S, tab: undefined }); try { D ? D.saveData(j) : localStorage.setItem(KEY, j); } catch {} schedulePush(); };
 let hostInfo = null;
 S.site = S.site || { url: '', key: '', auto: true };
 let pending = [], pushTimer = null;
@@ -47,8 +52,10 @@ const pubState = () => ({ tournaments: S.list.map(t => ({ id: t.id, name: t.name
   teams: t.teams.map(x => ({ id: x.id, name: x.name, logo: x.logo || '', color: x.color || '', players: members(t, x).map(p => p.riotId).join('\n') })),
   matches: t.matches.map(m => ({ id: m.id, r: m.r, i: m.i, br: m.br || 'W', rd: m.rd || 0, name: m.name || '', dead: !!m.dead, skip: !!m.skip, reset: !!m.reset, seed: !!m.seed, ff: !!m.ff, a: m.a, b: m.b, sa: m.sa, sb: m.sb, winner: m.winner, bye: m.bye, live: !!m.live, time: m.time, code: m.code, cur: m.cur || null, stats: m.stats || {}, veto: m.veto && { steps: m.veto.steps } })) })) });
 const api = (path, opt = {}) => fetch(base() + path, { ...opt, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.site.key.trim() } }).then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); });
-async function pushNow() { if (!S.site.url || (!S.site.key && !S.site.local)) return toast('Set website URL + key in Settings'); setSync('⟳ syncing'); try { await api('/api/state', { method: 'PUT', body: JSON.stringify(pubState()) }); setSync('● site synced ' + new Date().toLocaleTimeString()); } catch (e) { setSync('✕ sync failed: ' + e.message); } }
-function schedulePush() { if (!S.site.auto || !S.site.url || (!S.site.key && !S.site.local)) return; clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 1200); }
+// lastPub: what the public site already has. Automatic syncs skip when nothing public changed; on failure they retry.
+let lastPub = null, pubFails = 0;
+async function pushNow(auto) { if (!S.site.url || (!S.site.key && !S.site.local)) return auto ? undefined : toast('Set website URL + key in Settings'); const body = JSON.stringify(pubState()); if (auto && body === lastPub) return; setSync('⟳ syncing'); try { await api('/api/state', { method: 'PUT', body }); lastPub = body; pubFails = 0; setSync('● site synced ' + new Date().toLocaleTimeString()); } catch (e) { pubFails++; setSync('✕ sync failed: ' + e.message + ' — retrying'); clearTimeout(pushTimer); pushTimer = setTimeout(() => pushNow(true), Math.min(60, 5 * 2 ** (pubFails - 1)) * 1000); } }
+function schedulePush() { if (!S.site.auto || !S.site.url || (!S.site.key && !S.site.local)) return; if (pubFails) return; /* a retry is already waiting */ clearTimeout(pushTimer); pushTimer = setTimeout(() => pushNow(true), 1200); }
 const cur = () => S.list.find(t => t.id === S.cur);
 const toast = msg => { const el = $('#toast'); el.textContent = msg; el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 1400); };
 const copy = async txt => { try { await navigator.clipboard.writeText(txt); toast('Copied'); } catch { toast('Copy failed'); } };
@@ -402,8 +409,8 @@ const views = {
         <li><b>General Information</b> → copy <b>Public Key</b> into <span class="code">DISCORD_PUBLIC_KEY</span> and set <b>Interactions Endpoint URL</b> to:${cp(c.interactionsUrl)}<span class="mut">(set this after the env vars are saved and the site has redeployed — Discord tests it immediately)</span></li>
         <li>In Discord: User Settings → Advanced → Developer Mode on → right-click your server → Copy Server ID → <span class="code">DISCORD_GUILD_ID</span>.</li>
         <li>Add the bot to your server${c.botInviteUrl ? `: <a class="btn sm red" target="_blank" href="${esc(c.botInviteUrl)}">Add bot to server</a>` : ' (button appears once the Client ID is set)'}. In Server Settings → Roles, drag the bot's role <b>above</b> the roles it should hand out.</li></ol></div>
-      <div class="card"><h2>Discord server template</h2><p class="mut" style="margin-top:0">Don't have a server yet? Make an empty one in Discord, add the bot, then click <b>Build my server</b>. It creates roles (Organizer, Caster, Captain, Verified), channels (rules, announcements, how-to-join, match-links, results, general, find-a-team, support, voice, private staff) and posts the rules and how-to-join. Then <b>Create template link</b> gives you a <span class="code">discord.new</span> link you can reuse for future tournaments.</p>
-        <div class="row"><label class="chk"><input type="checkbox" id="dgate">Only Verified members can see the community channels</label><button class="btn red" data-act="dBuild" ${ok ? '' : 'disabled'}>Build my server</button><button class="btn" data-act="dTemplate" ${ok ? '' : 'disabled'}>Create template link</button></div>
+      <div class="card"><h2>Discord server template</h2><p class="mut" style="margin-top:0">Don't have a server yet? Make an empty one in Discord, add the bot, then click <b>Build my server</b>. It creates roles (Organizer, Caster, Captain, Verified), channels (rules, announcements, how-to-join, match-links, results, general, find-a-team, support, voice, private staff) and posts the rules and how-to-join. <b>Rebuild existing server</b> does the same for a server you already built (or edited): it re-applies names, colours, topics, permissions and channel order, reposts the rules if they were removed, and refreshes the bot's About Me — it never deletes anything. Then <b>Create template link</b> gives you a <span class="code">discord.new</span> link you can reuse for future tournaments.</p>
+        <div class="row"><label class="chk"><input type="checkbox" id="dgate">Only Verified members can see the community channels</label><button class="btn red" data-act="dBuild" ${ok ? '' : 'disabled'}>Build my server</button><button class="btn" data-act="dRebuild" ${ok ? '' : 'disabled'} title="Re-applies names, colours, topics, permissions and order to what already exists. Never deletes anything.">Rebuild existing server</button><button class="btn" data-act="dTemplate" ${ok ? '' : 'disabled'}>Create template link</button></div>
         ${c.templateUrl ? `<h3>Template link</h3>${cp(c.templateUrl)}` : ''}${c.built ? '<p class="mut">Server built ✓ — running it again only adds what is missing.</p>' : ''}</div>
       <div class="card"><h2>Actions</h2><div class="row"><button class="btn red" data-act="dCommands" ${ok ? '' : 'disabled'}>Register slash commands</button><button class="btn" data-act="dInvite" ${ok ? '' : 'disabled'}>Create invite link</button><button class="btn" data-act="dTeams" ${ok && t.teams.length ? '' : 'disabled'}>Create team roles &amp; channels</button></div>
         ${c.invite ? `<h3>Invite link</h3>${cp(c.invite)}` : ''}${dResult ? `<h3>Result</h3><pre style="white-space:pre-wrap;margin:0" class="mut">${esc(dResult)}</pre>` : ''}
@@ -416,7 +423,8 @@ const views = {
       <label>Seeding <select data-change="tfield" data-k="seeding" ${t.generated ? 'disabled' : ''}><option value="rank" ${t.seeding === 'rank' ? 'selected' : ''}>By average rank</option><option value="order" ${t.seeding === 'order' ? 'selected' : ''}>Team list order</option><option value="random" ${t.seeding === 'random' ? 'selected' : ''}>Random</option></select></label>
       <label>Final <select data-change="fbo">${[1, 3, 5].map(n => `<option ${t.finalsBo === n ? 'selected' : ''} value="${n}">BO${n}</option>`).join('')}</select></label></div>
       <p class="mut">Format changes apply to new vetoes only.</p>
-      <h3>Public page</h3><textarea data-change="tfield" data-k="description" placeholder="Description, rules, prizes…">${esc(t.description || '')}</textarea><div class="sp"></div>
+      <h3>Public page</h3><textarea data-change="tfield" data-k="description" rows="9" placeholder="${esc(VT.autoDescription(t))}">${esc(t.description || '')}</textarea>
+      <div class="row"><p class="mut grow" style="margin:4px 0">${t.description ? 'Your own description is shown. Clear the box to go back to the automatic one.' : 'Empty = automatic: the grey text above is shown on the public page and updates when you change the format, dates or signups.'}</p><button class="btn sm" data-act="autoDesc">${t.description ? 'Replace with automatic text' : 'Copy automatic text to edit'}</button></div><div class="sp"></div>
       <div class="row"><label>Time zone <select data-change="tfield" data-k="tz">${VT.TZ_LIST.map(([v, n]) => `<option value="${v}" ${(t.tz || VT.DEF_TZ) === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label>Start <input type="datetime-local" data-change="tfield" data-k="startDate" value="${esc(t.startDate || '')}"></label><span class="mut" style="font-size:12px">all times on this page are in the zone selected</span>
       <label>Max teams <input type="number" min="2" style="width:80px" data-change="tfield" data-k="maxTeams" value="${t.maxTeams ?? 16}"></label>
@@ -445,7 +453,7 @@ function render() {
   $('#sel').style.display = t ? '' : 'none';
   $('#tabs').style.display = t ? '' : 'none';
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
-  $('#main').innerHTML = t ? (views[S.tab] || views.overview)(t) : '<div class="empty"><h2>No tournaments yet</h2><p>Create one to manage teams, brackets, party codes and map vetoes.</p><button class="btn red" data-act="demoT">Load demo tournament</button></div>';
+  $('#main').innerHTML = t ? storageBanner() + (views[S.tab] || views.overview)(t) : '<div class="empty"><h2>No tournaments yet</h2><p>Create one to manage teams, brackets, party codes and map vetoes.</p><button class="btn red" data-act="demoT">Load demo tournament</button></div>';
   { const on = S.list.filter(x => ap(x).on).length, el = $('#apst'); if (el) { el.textContent = on ? '⚡ Autopilot ON' : ''; el.style.color = 'var(--grn)'; } }
   renderModal();
   placePreview();
@@ -596,8 +604,10 @@ const actions = {
       else { const r = (e.reports || {})[d.m]; if (r) { applyResult(t, m, r.sa, r.sb); await api('/api/admin/veto/clear-report', { method: 'POST', body: JSON.stringify({ mid: d.id }) }); apLog(t, `Resolved dispute: ${label(t, m, 'a')} ${r.sa}–${r.sb} ${label(t, m, 'b')}`); obsAuto('end'); say(`✅ **${label(t, m, 'a')} ${r.sa}–${r.sb} ${label(t, m, 'b')}** — ${t.name}`); } }
       await syncVetos(); } catch (er) { toast('Failed: ' + er.message); } render(); },
   cvReset: async d => { if (!confirm('Reset the team veto? Picks and bans made so far are lost.')) return; try { await api('/api/admin/veto/reset', { method: 'POST', body: JSON.stringify({ mid: d.id }) }); delete vetoStore[d.id]; M(d.id).veto = null; } catch (e) { toast('Failed: ' + e.message); } render(); },
-  dBuild: async () => { dResult = 'Building… this takes a few seconds'; render(); try { const r = await api('/api/admin/discord/build', { method: 'POST', body: JSON.stringify({ gate: !!($('#dgate') && $('#dgate').checked) }) }); dResult = `Server ready.\nCreated: ${r.made.length ? r.made.join(', ') : 'nothing new'}\nAlready existed: ${r.reused.length}\n\nVerified role id: ${r.verifiedRole}\nThe site now uses it automatically (no Render change needed).`; dcfg = null; } catch (e) { dResult = 'Failed: ' + e.message + (/403|Missing/.test(e.message) ? '\n(Give the bot role Administrator or Manage Roles + Manage Channels, and put it above the roles it manages.)' : ''); } render(); },
+  dBuild: async () => dBuildRun(false),
+  dRebuild: async () => { if (!confirm('Rebuild: re-apply names, colours, topics, permissions and order to the roles/channels that already exist? Nothing is deleted, but manual changes to those settings will be reset.')) return; dBuildRun(true); },
   dTemplate: async () => { try { const r = await api('/api/admin/discord/template', { method: 'POST' }); dResult = 'Template link: ' + r.url; dcfg = null; } catch (e) { dResult = 'Failed: ' + e.message + '\n(Or in Discord: Server Settings → Server Template → Generate Template Link.)'; } render(); },
+  autoDesc: () => { const t = cur(); if (t.description && !confirm('Replace your description with the automatic text?')) return; t.description = VT.autoDescription(t); render(); },
   dRefresh: () => { dcfg = null; render(); },
   dCommands: async () => { try { await api('/api/admin/discord/commands', { method: 'POST' }); dResult = 'Slash commands registered: /verify /invite /team'; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
   dInvite: async () => { try { const r = await api('/api/admin/discord/invite', { method: 'POST' }); dcfg.invite = r.invite; dResult = 'Invite created: ' + r.invite; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
@@ -654,5 +664,5 @@ setTimeout(syncVetos, 1500);
   const info = await D.info().catch(() => ({ urls: [] }));
   hostInfo = { running: true, port: info.port, urls: info.urls || [], autostart: false };
   S.site = { url: location.origin, key: D.key(), auto: true, local: true };
-  pushNow(); render(); loadPending(true);
+  pushNow(true); render(); loadPending(true); checkStorage();
 })();

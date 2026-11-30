@@ -1,0 +1,96 @@
+'use strict';
+// Discord builder/rebuild against a stateful mock Discord API.   node --test server/test-discord.js
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http'), { spawn } = require('node:child_process');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+
+const MOCK = 3960 + Math.floor(Math.random() * 20), PORT = 3980 + Math.floor(Math.random() * 20), GUILD = '555', ME = '999';
+const KEY = 'discord-test-key-1', B = `http://127.0.0.1:${PORT}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oce-dc-'));
+const H = { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.7' };
+const roles = [{ id: GUILD, name: '@everyone' }], chans = [], messages = {}, calls = []; let nid = 1000, appDesc = null, tpl = null;
+let mock, srv, failApp = false;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const post = async (p, body) => { const r = await fetch(B + p, { method: 'POST', headers: H, body: JSON.stringify(body || {}) }); return [r.status, await r.json()]; };
+
+before(async () => {
+  mock = http.createServer((req, res) => { let b = ''; req.on('data', c => b += c); req.on('end', () => {
+    const body = b ? JSON.parse(b) : null, u = req.url, m = req.method; calls.push({ m, u, body });
+    const j = (c, o) => { res.writeHead(c, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+    let x;
+    if (u === `/guilds/${GUILD}/roles` && m === 'GET') return j(200, roles);
+    if (u === `/guilds/${GUILD}/roles` && m === 'POST') { const r = { id: String(nid++), ...body }; roles.push(r); return j(200, r); }
+    if ((x = u.match(/^\/guilds\/555\/roles\/(\d+)$/)) && m === 'PATCH') { Object.assign(roles.find(r => r.id === x[1]), body); return j(200, {}); }
+    if (u === `/guilds/${GUILD}/channels` && m === 'GET') return j(200, chans);
+    if (u === `/guilds/${GUILD}/channels` && m === 'POST') { const c = { id: String(nid++), position: 0, ...body }; chans.push(c); return j(200, c); }
+    if (u === `/guilds/${GUILD}/channels` && m === 'PATCH') { body.forEach(o => Object.assign(chans.find(c => c.id === o.id), o)); return j(204, {}); }
+    if ((x = u.match(/^\/channels\/(\d+)$/)) && m === 'PATCH') { Object.assign(chans.find(c => c.id === x[1]), body); return j(200, {}); }
+    if ((x = u.match(/^\/channels\/(\d+)\/messages(\?.*)?$/)) && m === 'GET') return j(200, messages[x[1]] || []);
+    if ((x = u.match(/^\/channels\/(\d+)\/messages$/)) && m === 'POST') { (messages[x[1]] = messages[x[1]] || []).push({ id: String(nid++), author: { id: ME }, content: body.content }); return j(200, {}); }
+    if (u === '/applications/@me' && m === 'PATCH') { if (failApp) return j(403, { message: 'Missing Access' }); appDesc = body.description; return j(200, {}); }
+    if (u === `/guilds/${GUILD}/templates` && m === 'POST') { tpl = { code: 'TPL1' }; return j(200, tpl); }
+    j(404, { message: 'not mocked: ' + m + ' ' + u });
+  }); }).listen(MOCK);
+  srv = spawn('node', [path.join(__dirname, 'server.js')], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DATA_DIR: dir, ADMIN_KEY: KEY, DISCORD_API_BASE: `http://127.0.0.1:${MOCK}`, DISCORD_CLIENT_ID: ME, DISCORD_CLIENT_SECRET: 's', DISCORD_BOT_TOKEN: 'T', DISCORD_GUILD_ID: GUILD }, stdio: 'ignore' });
+  for (let i = 0; i < 40; i++) { try { await fetch(B + '/healthz'); return; } catch { await sleep(100); } }
+  throw new Error('server did not start');
+});
+after(() => { srv && srv.kill(); mock && mock.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+const byName = n => chans.find(c => c.name === n), rolesByName = n => roles.find(r => r.name === n);
+
+test('build creates the layout, posts rules once and sets the bot About Me', async () => {
+  const [st, r] = await post('/api/admin/discord/build', { gate: true });
+  assert.equal(st, 200); assert.ok(r.made.length >= 17); assert.equal(r.patched.length, 0);
+  assert.deepEqual(r.posted.sort(), ['How to join', 'Welcome']);
+  assert.equal(r.botDescription, 'updated'); assert.match(appDesc, /\/verify/); assert.match(appDesc, /\/team/); assert.ok(appDesc.length <= 400);
+  // STAFF category: the bot must be a MEMBER overwrite (type 1) — not a role overwrite
+  const staff = byName('🔒 STAFF'), me = staff.permission_overwrites.find(o => o.id === ME);
+  assert.equal(me.type, 1, 'bot overwrite on the staff category is a member overwrite'); assert.equal(staff.permission_overwrites.find(o => o.id === GUILD).type, 0);
+  assert.ok(!staff.permission_overwrites.some(o => o.type === 0 && o.id === ME), 'no role overwrite for the bot id');
+});
+
+test('plain build again is idempotent: no PATCH, no duplicate messages', async () => {
+  const before = calls.length, nmsg = Object.values(messages).flat().length;
+  const [, r] = await post('/api/admin/discord/build', { gate: true });
+  assert.equal(r.made.length, 0); assert.equal(r.patched.length, 0); assert.equal(r.posted.length, 0);
+  assert.ok(!calls.slice(before).some(c => c.m === 'PATCH' && c.u !== '/applications/@me'), 'build never patches existing things');
+  assert.equal(Object.values(messages).flat().length, nmsg);
+});
+
+test('rebuild repairs drift (names, colours, topics, parents, permissions, order), reposts missing rules, never deletes', async () => {
+  // someone tampers with the server
+  Object.assign(rolesByName('Verified'), { name: 'Verified', color: 0x000000 });
+  const gen = byName('general'); gen.topic = 'changed by a person'; const lobby = byName('Lobby'); lobby.parent_id = byName('🔒 STAFF').id; lobby.position = 9;
+  byName('announcements').permission_overwrites = []; byName('🔒 STAFF').permission_overwrites = [{ id: ME, type: 0, allow: '1024' }]; // the old buggy role-type overwrite
+  byName('📌 INFO').position = 4; byName('🔒 STAFF').position = 0;
+  const rulesCh = byName('welcome-and-rules'); messages[rulesCh.id] = []; // rules post deleted
+  const start = calls.length; appDesc = null;
+  const [st, r] = await post('/api/admin/discord/build', { gate: true, rebuild: true });
+  assert.equal(st, 200); const rc = calls.slice(start);
+  assert.equal(rc.filter(c => c.m === 'DELETE').length, 0, 'rebuild never deletes anything'); assert.equal(rc.filter(c => c.m === 'POST' && /\/guilds\/555\/(roles|channels)$/.test(c.u)).length, 0, 'and creates nothing that exists');
+  assert.ok(r.patched.length >= 17); assert.equal(r.reordered, true);
+  assert.equal(rolesByName('Verified').color, 0x3ddc97, 'colour restored');
+  assert.equal(byName('general').topic, 'Chat.', 'topic restored');
+  assert.equal(byName('Lobby').parent_id, byName('🔊 VOICE').id, 'channel moved back under its category');
+  const ann = byName('announcements'); assert.ok(ann.permission_overwrites.some(o => o.id === GUILD && o.deny === '2048'), 'read-only overwrite restored');
+  const staff = byName('🔒 STAFF'); assert.equal(staff.permission_overwrites.find(o => o.id === ME).type, 1, 'old role-type bot overwrite replaced by a member overwrite');
+  assert.deepEqual(['📌 INFO', '🏆 TOURNAMENT', '💬 COMMUNITY', '🔊 VOICE', '🔒 STAFF'].map(n => byName(n).position), [0, 1, 2, 3, 4], 'categories reordered');
+  assert.deepEqual(['welcome-and-rules', 'announcements', 'how-to-join'].map(n => byName(n).position), [0, 1, 2]);
+  assert.deepEqual(r.posted, ['Welcome'], 'only the missing rules post is reposted'); assert.equal(messages[rulesCh.id].length, 1);
+  assert.equal(r.botDescription, 'updated'); assert.ok(appDesc);
+  // and a second rebuild changes nothing visible / posts nothing
+  const [, r2] = await post('/api/admin/discord/build', { gate: true, rebuild: true }); assert.deepEqual(r2.posted, []); assert.equal(messages[rulesCh.id].length, 1);
+});
+
+test('rebuild without the gate un-gates the community channels', async () => {
+  await post('/api/admin/discord/build', { gate: false, rebuild: true });
+  assert.deepEqual(byName('💬 COMMUNITY').permission_overwrites, [], 'no gate = open to everyone');
+});
+
+test('a failing bot-description call is reported but does not fail the build', async () => {
+  failApp = true;
+  const [st, r] = await post('/api/admin/discord/build', { gate: false, rebuild: true });
+  failApp = false;
+  assert.equal(st, 200); assert.match(r.botDescription, /^failed: Discord 403/); assert.ok(r.patched.length >= 17, 'everything else still rebuilt');
+});

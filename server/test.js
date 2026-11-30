@@ -204,3 +204,32 @@ test('format fields survive publishing (so the public site draws the right brack
   await publish([{ id: 't9', name: 'Bad', format: 'hacked', teams: [], players: [], matches: [] }]);
   assert.equal((await J('/api/state'))[1].tournaments[0].format, 'single', 'unknown formats fall back to single');
 });
+
+test('admin lockout: valid keys never count, only failed ones do (and then lock out)', async () => {
+  // the admin page polls constantly through the proxy; hundreds of good requests must never 429
+  for (let i = 0; i < 120; i++) { const [st] = await J('/api/admin/store', { headers: ADM }); assert.equal(st, 200, 'request ' + i); }
+  // wrong keys from the same address: 30 get a 401, then the limiter kicks in
+  const bad = { Authorization: 'Bearer nope', 'x-forwarded-for': '198.51.100.77' }; let seen401 = 0, first429 = -1;
+  for (let i = 0; i < 40; i++) { const [st] = await J('/api/admin/store', { headers: bad }); if (st === 401) seen401++; if (st === 429 && first429 < 0) first429 = i; }
+  assert.equal(seen401, 30); assert.equal(first429, 30, 'the 31st wrong attempt is throttled');
+  // a good key from the locked-out address still works (the lockout only gates guessing)
+  assert.equal((await J('/api/admin/store', { headers: { ...ADM, 'x-forwarded-for': '198.51.100.77' } }))[0], 200);
+});
+
+test('storage diagnostics tell you whether DATA_DIR is on a persistent mount', async () => {
+  const [st, b] = await J('/api/admin/storage', { headers: ADM });
+  assert.equal(st, 200); assert.equal(typeof b.dataDir, 'string'); assert.ok(['likely', 'no'].includes(b.persistent)); assert.equal(typeof b.uptimeSec, 'number');
+  assert.equal((await J('/api/admin/storage', { headers: { 'x-forwarded-for': '1.2.3.4' } }))[0], 401);
+});
+
+test('automatic description follows the tournament settings', () => {
+  const ctx = { window: {} }; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, 'public/vt.js'), 'utf8'), ctx);
+  const V = ctx.window.VT, base = { name: 'Summer Cup', bo: 1, finalsBo: 3, maxTeams: 8, maxPlayers: 40, signupsOpen: true, startDate: '2026-12-01T19:00', tz: 'Australia/Perth', teams: [], matches: [] };
+  const single = V.autoDescription(base);
+  assert.match(single, /Summer Cup is a single elimination Valorant tournament for up to 8 teams \(40 players max\)/); assert.match(single, /best of 1, and the final is best of 3/); assert.match(single, /Starts .*7:00.*pm.*AWST/i); assert.match(single, /Sign up on this page with your Riot ID/);
+  const dbl = V.autoDescription({ ...base, format: 'double', requireDiscord: true });
+  assert.match(dbl, /double elimination/); assert.match(dbl, /grand final is best of 3/); assert.match(dbl, /lose twice/); assert.match(dbl, /verify with Discord first/); assert.match(dbl, /team role and private team channels/);
+  const rr = V.autoDescription({ ...base, format: 'rr', signupsOpen: false, startDate: '' });
+  assert.match(rr, /round robin/); assert.match(rr, /All matches are best of 1/); assert.doesNotMatch(rr, /Starts/); assert.match(rr, /Signups are not open yet/);
+  assert.match(V.autoDescription(base, { discord: true }), /team role/);
+});

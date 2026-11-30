@@ -59,6 +59,7 @@ async function getMapArt() {
   return mapArt.data;
 }
 
+const STARTED = Date.now();
 function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = console.log }) {
   if (!key || key.length < 8) throw new Error('ADMIN_KEY must be at least 8 characters.');
   fs.mkdirSync(dataDir, { recursive: true });
@@ -89,7 +90,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('Content-Security-Policy', CSP);
     res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type'); res.setHeader('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-    const admin = () => { if (isLocal(req)) return true; if (over('auth', ip, 30, 600e3)) { json(429, { error: 'Too many attempts.' }); return false; } if (!authed(req)) { json(401, { error: 'bad key' }); return false; } return true; };
+    const admin = () => { if (authed(req)) return true; if (over('auth', ip, 30, 600e3)) { json(429, { error: 'Too many attempts.' }); return false; } json(401, { error: 'bad key' }); return false; };
     try {
       if (p === '/api/admin/store' && req.method === 'GET') { if (!admin()) return; let d = null; try { d = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); } catch {} return json(200, { data: d }); }
       if (p === '/api/admin/store' && req.method === 'PUT') {
@@ -98,6 +99,13 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         const day = new Date().toISOString().slice(0, 10), bd = path.join(dataDir, 'backups'), bf = path.join(bd, day + '.json');
         try { fs.mkdirSync(bd, { recursive: true }); if (!fs.existsSync(bf)) { fs.writeFileSync(bf, body); const all = fs.readdirSync(bd).sort(); all.slice(0, Math.max(0, all.length - 14)).forEach(f => fs.unlinkSync(path.join(bd, f))); } } catch {}
         return json(200, { ok: true });
+      }
+      if (p === '/api/admin/storage' && req.method === 'GET') {
+        if (!admin()) return;
+        let dev = null, rootDev = null; try { dev = fs.statSync(dataDir).dev; rootDev = fs.statSync('/').dev; } catch {}
+        const onOwnMount = dev !== null && rootDev !== null && dev !== rootDev;
+        return json(200, { dataDir, dataDirFromEnv: !!process.env.DATA_DIR, onOwnMount, startedAt: STARTED, uptimeSec: Math.round((Date.now() - STARTED) / 1000), render: !!process.env.RENDER,
+          persistent: onOwnMount ? 'likely' : 'no', note: onOwnMount ? 'DATA_DIR is on a separate mount (disk/volume): data should survive restarts and redeploys.' : 'DATA_DIR is on the container\'s temporary filesystem: tournaments and signups are lost on every restart/redeploy unless a persistent disk is attached.' });
       }
       if (p === '/api/admin/info' && req.method === 'GET') { if (!admin()) return; const pt = server.address().port; return json(200, { port: pt, urls: lanAddresses().map(a => `http://${a}:${pt}`) }); }
       if (await discord.handle(req, res, p, { json, readBody, admin })) return;
