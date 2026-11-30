@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "start": "node server/server.js",
-    "test": "node --test server/test.js server/test-discord.js server/test-tracker.js"
+    "test": "node --test server/test.js server/test-discord.js server/test-tracker.js server/test-tickets.js"
   },
   "engines": {
     "node": ">=18"

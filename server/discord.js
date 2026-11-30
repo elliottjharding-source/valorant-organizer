@@ -69,7 +69,8 @@ function createDiscord({ dataDir, adminFile, secret, vetoEntry }) {
   const COMMANDS = [
     { name: 'verify', description: 'Link your Discord to your tournament signup', type: 1 },
     { name: 'invite', description: 'Get the server invite link to share', type: 1 },
-    { name: 'team', description: 'Your team, next match and party code', type: 1 }
+    { name: 'team', description: 'Your team, next match and party code', type: 1 },
+    { name: 'ticket', description: 'Open a private support ticket with the organisers', type: 1 }
   ];
   function findPlayer(discordId) {
     for (const t of organizer().list || []) { const p = (t.players || []).find(x => x.discordId === discordId); if (p) return { t, p }; }
@@ -85,6 +86,49 @@ function createDiscord({ dataDir, adminFile, secret, vetoEntry }) {
     let s = `**${t.name}** · team **${team.name}**\nRoster: ${mates}`;
     if (next) s += `\nNext: **${nm(next.a)}** vs **${nm(next.b)}**${next.time ? ` · ${next.time.replace('T', ' ')} (${t.tz || 'Australia/Sydney'})` : ''}${next.code ? `\nParty code: \`${next.code}\`` : ''}${next.live ? '\n🔴 Live now' : ''}`;
     return s;
+  }
+  // ---- support tickets: private channel per ticket (opener + organisers), claim/close buttons, saved transcript ----
+  const TK = () => (store.tickets = store.tickets || { n: 0, list: [], category: '', panel: null });
+  const TDIR = path.join(dataDir, 'tickets');
+  const orgRole = () => (store.setup && store.setup.roles && store.setup.roles.organizer) || E.DISCORD_STAFF_ROLE_ID || '';
+  const isStaff = i => { const m = i.member || {}; let perms = 0n; try { perms = BigInt(m.permissions || 0); } catch {} const o = orgRole(); return !!((o && (m.roles || []).includes(o)) || (perms & 0x8n) || (perms & 0x10n)); };
+  const slug = s => String(s || 'user').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || 'user';
+  const TBTN = [{ type: 1, components: [{ type: 2, style: 4, label: 'Close ticket', emoji: { name: '🔒' }, custom_id: 'tk:close' }, { type: 2, style: 2, label: 'Claim', emoji: { name: '🙋' }, custom_id: 'tk:claim' }] }];
+  const ticketModal = () => ({ type: 9, data: { custom_id: 'tk:new', title: 'Open a support ticket', components: [
+    { type: 1, components: [{ type: 4, custom_id: 'subject', label: 'What do you need help with?', style: 1, min_length: 3, max_length: 80, required: true, placeholder: 'e.g. Teammate did not show / wrong rank' }] },
+    { type: 1, components: [{ type: 4, custom_id: 'details', label: 'Details (optional)', style: 2, max_length: 1000, required: false }] }] } });
+  async function ensureTicketCategory() {
+    const c = eff(), t = TK(), me = c.clientId, g = c.guildId, o = orgRole();
+    if (t.category) { try { await bot('GET', `/channels/${t.category}`); return t.category; } catch {} }
+    const ow = [{ id: g, type: 0, deny: '1024' }, { id: me, type: 1, allow: String(1024 + 2048 + 65536 + 8192 + 16) }, ...(o ? [{ id: o, type: 0, allow: String(1024 + 2048 + 65536 + 8192) }] : [])];
+    const cat = await bot('POST', `/guilds/${g}/channels`, { name: '🎫 TICKETS', type: 4, permission_overwrites: ow }); t.category = cat.id; save(); return cat.id;
+  }
+  async function openTicket(i, uid, uname, subject, details) {
+    const t = TK(), mine = t.list.filter(x => x.status === 'open' && x.opener === uid);
+    if (mine.length >= 2) return `You already have open tickets: ${mine.map(x => `<#${x.channelId}>`).join(' ')}. Please use those or close one first.`;
+    const g = eff().guildId, me = eff().clientId, o = orgRole(), parent = await ensureTicketCategory(), n = ++t.n;
+    const base = String(1024 + 2048 + 65536 + 32768 + 16384);
+    const ow = [{ id: g, type: 0, deny: '1024' }, { id: uid, type: 1, allow: base }, { id: me, type: 1, allow: String(1024 + 2048 + 65536 + 8192 + 16) }, ...(o ? [{ id: o, type: 0, allow: String(+base + 8192) }] : [])];
+    const ch = await bot('POST', `/guilds/${g}/channels`, { name: `ticket-${String(n).padStart(4, '0')}-${slug(uname)}`, type: 0, parent_id: parent, topic: `Ticket #${n} · ${subject}`.slice(0, 200), permission_overwrites: ow });
+    t.list.push({ n, channelId: ch.id, opener: uid, openerName: String(uname).slice(0, 40), subject, status: 'open', at: Date.now(), claimedBy: '', claimedName: '' });
+    if (t.list.length > 500) t.list = t.list.filter((x, k) => x.status === 'open' || k >= t.list.length - 400);
+    save();
+    try { await bot('POST', `/channels/${ch.id}/messages`, { content: `<@${uid}>${o ? ` <@&${o}>` : ''}`, allowed_mentions: { users: [uid], roles: o ? [o] : [] },
+      embeds: [{ title: `Ticket #${n} — ${subject}`.slice(0, 250), description: details || '*No extra details.*', color: 0xff4655, footer: { text: 'Organisers will reply here. Use the buttons below to claim or close.' } }], components: TBTN }); } catch {}
+    return `Your ticket is open: <#${ch.id}>`;
+  }
+  async function closeTicket(tk, by) {
+    let text = '';
+    try { const msgs = (await bot('GET', `/channels/${tk.channelId}/messages?limit=100`)) || []; text = msgs.slice().reverse().map(m => `[${m.timestamp || ''}] ${(m.author && m.author.username) || '?'}: ${m.content || ''}${(m.embeds || []).length ? ' [embed: ' + ((m.embeds[0] && m.embeds[0].title) || '') + ']' : ''}${(m.attachments || []).map(a => ' ' + a.url).join('')}`).join('\n'); } catch {}
+    try { fs.mkdirSync(TDIR, { recursive: true }); fs.writeFileSync(path.join(TDIR, tk.n + '.txt'), `Ticket #${tk.n} · ${tk.subject}\nOpened by ${tk.openerName} (${tk.opener}) at ${new Date(tk.at).toISOString()}\nClosed by ${by} at ${new Date().toISOString()}\n\n${text}\n`); } catch {}
+    tk.status = 'closed'; tk.closedAt = Date.now(); tk.closedBy = by; save();
+    try { await bot('DELETE', `/channels/${tk.channelId}`); } catch {}
+  }
+  async function postTicketPanel(channelId) {
+    const t = TK(), ch = channelId || (t.panel && t.panel.channelId) || eff().inviteChannel || (await announceChannelId());
+    const msg = await bot('POST', `/channels/${ch}/messages`, { embeds: [{ title: '🎫 Need help?', description: 'Click the button to open a **private ticket** with the tournament organisers: no-shows, rank disputes, scheduling, reports, anything.', color: 0xff4655 }],
+      components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Open a ticket', emoji: { name: '🎫' }, custom_id: 'tk:open' }] }] });
+    t.panel = { channelId: ch, messageId: msg && msg.id, at: Date.now() }; save(); return t.panel;
   }
   function verifyInteraction(req, raw) {
     const sig = req.headers['x-signature-ed25519'], ts = req.headers['x-signature-timestamp'], pk = eff().publicKey;
@@ -307,6 +351,25 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
       const reply = (content, components) => h.json(200, { type: 4, data: { content, flags: 64, ...(components ? { components } : {}) } });
       const uid = (i.member && i.member.user && i.member.user.id) || (i.user && i.user.id);
       const name = i.data && i.data.name, site = base(req);
+      const uname = (i.member && i.member.user && (i.member.user.global_name || i.member.user.username)) || (i.user && i.user.username) || 'user';
+      if (i.type === 3 && i.data && /^tk:/.test(i.data.custom_id || '')) {
+        const cid = i.data.custom_id;
+        if (cid === 'tk:open') return h.json(200, ticketModal()), true;
+        const tk = TK().list.find(x => x.channelId === i.channel_id && x.status === 'open');
+        if (!tk) return reply('This is not an open ticket.'), true;
+        if (cid === 'tk:claim') { if (!isStaff(i)) return reply('Only organisers can claim tickets.'), true; tk.claimedBy = uid; tk.claimedName = uname; save(); return h.json(200, { type: 4, data: { content: `🙋 <@${uid}> claimed this ticket.`, allowed_mentions: { parse: [] } } }), true; }
+        if (cid === 'tk:close') {
+          if (!(isStaff(i) || uid === tk.opener)) return reply('Only the ticket owner or an organiser can close this.'), true;
+          h.json(200, { type: 4, data: { content: '🔒 Saving the transcript and closing this ticket…', allowed_mentions: { parse: [] } } });
+          setTimeout(() => closeTicket(tk, uname).catch(() => {}), 2500); return true;
+        }
+      }
+      if (i.type === 5 && i.data && i.data.custom_id === 'tk:new') {
+        const v = {}; for (const r of i.data.components || []) for (const c of r.components || []) v[c.custom_id] = String(c.value || '').trim();
+        if (!v.subject) return reply('Please enter a subject.'), true;
+        try { return reply(await openTicket(i, uid, uname, v.subject.slice(0, 80), v.details.slice(0, 1000))), true; } catch (e) { return reply('Could not open a ticket: ' + e.message), true; }
+      }
+      if (name === 'ticket') return h.json(200, ticketModal()), true;
       if (name === 'verify') return reply('Verify your Discord and sign up here:', [{ type: 1, components: [{ type: 2, style: 5, label: 'Verify with Discord', url: site + '/auth/discord' }, { type: 2, style: 5, label: 'Tournament site', url: site + '/' }] }]), true;
       if (name === 'invite') { let inv = store.invite; if (!inv) { try { inv = await makeInvite(); } catch (e) { return reply('Could not create an invite: ' + e.message), true; } } return reply('Share this invite: ' + inv), true; }
       if (name === 'team') return reply(teamInfo(uid)), true;
@@ -319,8 +382,11 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
         set: { DISCORD_CLIENT_ID: !!c.clientId, DISCORD_CLIENT_SECRET: !!c.clientSecret, DISCORD_BOT_TOKEN: !!c.botToken, DISCORD_PUBLIC_KEY: !!c.publicKey, DISCORD_GUILD_ID: !!c.guildId, DISCORD_VERIFIED_ROLE_ID: !!c.verifiedRole, DISCORD_INVITE_CHANNEL_ID: !!c.inviteChannel, DISCORD_ANNOUNCE_CHANNEL_ID: !!c.announceChannel },
         redirectUrl: site + '/auth/discord/callback', interactionsUrl: site + '/api/discord/interactions',
         botInviteUrl: c.clientId ? `https://discord.com/oauth2/authorize?client_id=${c.clientId}&scope=bot%20applications.commands&permissions=${BOT_PERMS}` + (c.guildId ? `&guild_id=${c.guildId}` : '') : '' }), true;
+      if (p === '/api/admin/discord/tickets' && req.method === 'GET') return h.json(200, { panel: TK().panel, list: TK().list.slice().reverse().slice(0, 100).map(x => ({ ...x, transcript: fs.existsSync(path.join(TDIR, x.n + '.txt')) })) }), true;
+      { const tm = p.match(/^\/api\/admin\/discord\/tickets\/(\d{1,6})$/); if (tm && req.method === 'GET') { try { const txt = fs.readFileSync(path.join(TDIR, tm[1] + '.txt'), 'utf8'); res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(txt); } catch { h.json(404, { error: 'No transcript for that ticket.' }); } return true; } }
       if (!enabled()) return h.json(400, { error: 'Discord is not configured on the server yet.' }), true;
       try {
+        if (p === '/api/admin/discord/ticket-panel' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e3)); return h.json(200, await postTicketPanel(/^\d{5,25}$/.test(String(b.channelId || '')) ? String(b.channelId) : '')), true; }
         if (p === '/api/admin/discord/commands' && req.method === 'POST') { await bot('PUT', `/applications/${c.clientId}/guilds/${c.guildId}/commands`, COMMANDS); return h.json(200, { ok: true }), true; }
         if (p === '/api/admin/discord/invite' && req.method === 'POST') return h.json(200, { invite: await makeInvite() }), true;
         if (p === '/api/admin/discord/build' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 2e3)); return h.json(200, await buildServer({ gate: !!b.gate, site, rebuild: !!b.rebuild })), true; }

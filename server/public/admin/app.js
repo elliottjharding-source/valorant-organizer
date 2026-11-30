@@ -43,7 +43,8 @@ async function syncVetos() {
   } catch {}
 }
 setInterval(() => { if (!document.hidden && (modal || S.tab === 'bracket')) syncVetos(); }, 8000);
-let dcfg = null, dResult = '';
+let dcfg = null, dResult = '', dTk = null;
+function loadTk() { api('/api/admin/discord/tickets').then(r => { dTk = r; if (S.tab === 'discord') render(); }).catch(() => { dTk = { list: [], panel: null }; }); }
 function loadDcfg() { api('/api/admin/discord/config').then(c => { dcfg = c; if (S.tab === 'discord') render(); }).catch(e => { dcfg = { enabled: false, set: {}, redirectUrl: '', interactionsUrl: '', botInviteUrl: '', error: e.message }; if (S.tab === 'discord') render(); }); }
 let pmodal = null, statSort = 'acs'; const sel = new Set();
 let modal = null; // open match id
@@ -437,7 +438,10 @@ const views = {
         ${c.templateUrl ? `<h3>Template link</h3>${cp(c.templateUrl)}` : ''}${c.built ? '<p class="mut">Server built ✓ — running it again only adds what is missing.</p>' : ''}</div>
       <div class="card"><h2>Actions</h2><div class="row"><button class="btn red" data-act="dCommands" ${ok ? '' : 'disabled'}>Register slash commands</button><button class="btn" data-act="dInvite" ${ok ? '' : 'disabled'}>Create invite link</button><button class="btn" data-act="dTeams" ${ok && t.teams.length ? '' : 'disabled'}>Create team roles &amp; channels</button></div>
         ${c.invite ? `<h3>Invite link</h3>${cp(c.invite)}` : ''}${dResult ? `<h3>Result</h3><pre style="white-space:pre-wrap;margin:0" class="mut">${esc(dResult)}</pre>` : ''}
-        <p class="mut">Team roles go to players who verified with Discord (✓ in the Players tab). Running it again only adds missing members — channels aren't duplicated.</p></div>`;
+        <p class="mut">Team roles go to players who verified with Discord (✓ in the Players tab). Running it again only adds missing members — channels aren't duplicated.</p></div>
+      ${(() => { if (!dTk) { loadTk(); return ''; } const tl = dTk.list || []; return `<div class="card"><h2>🎫 Support tickets</h2><p class="mut" style="margin:0 0 8px">Players click <b>Open a ticket</b> (or type <b>/ticket</b>) and the bot makes a private channel for them and your Organizer role. Organisers can claim and close it; the transcript is saved here. Register the slash commands again to add <b>/ticket</b>.</p>
+        <div class="row"><button class="btn red" data-act="dTicketPanel" ${ok ? '' : 'disabled'}>${dTk.panel ? 'Post the ticket panel again' : 'Post the ticket panel'}</button><label>Channel ID <input id="dtkch" placeholder="default: your invite/announcements channel" style="width:260px"></label><button class="btn sm" data-act="dTkRefresh">Refresh</button></div>
+        ${tl.length ? tl.map(x => `<div class="team"><div class="grow"><b>#${x.n} · ${esc(x.subject)}</b> <span class="pill ${x.status === 'open' ? 'pill-on' : ''}">${x.status}</span>${x.claimedName ? ` <span class="mut">claimed by ${esc(x.claimedName)}</span>` : ''}<small>${esc(x.openerName)} · ${esc(new Date(x.at).toLocaleString())}${x.closedAt ? ' · closed ' + esc(new Date(x.closedAt).toLocaleString()) + ' by ' + esc(x.closedBy || '') : ''}</small></div>${x.transcript ? `<button class="btn sm" data-act="dTranscript" data-n="${x.n}">Transcript</button>` : ''}</div>`).join('') : '<p class="mut" style="margin:10px 0 0">No tickets yet.</p>'}</div>`; })()}`;
   },
   settings(t) {
     return `<div class="card"><h2>Tournament</h2><div class="row"><input id="sn" value="${esc(t.name)}" data-change="rename">
@@ -659,7 +663,10 @@ const actions = {
   delNews: d => { const t = cur(); t.news = (t.news || []).filter(n => n.id !== d.id); render(); },
   autoDesc: () => { const t = cur(); if (t.description && !confirm('Replace your description with the automatic text?')) return; t.description = VT.autoDescription(t); render(); },
   dRefresh: () => { dcfg = null; render(); },
-  dCommands: async () => { try { await api('/api/admin/discord/commands', { method: 'POST' }); dResult = 'Slash commands registered: /verify /invite /team'; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
+  dTkRefresh: () => { dTk = null; render(); },
+  dTicketPanel: async () => { try { const ch = ($('#dtkch') || {}).value || ''; await api('/api/admin/discord/ticket-panel', { method: 'POST', body: JSON.stringify({ channelId: ch.trim() }) }); dResult = 'Ticket panel posted.'; dTk = null; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
+  dTranscript: async d => { try { const r = await fetch(base() + '/api/admin/discord/tickets/' + encodeURIComponent(d.n), { headers: { Authorization: 'Bearer ' + S.site.key.trim() } }); const txt = await r.text(); const dl = document.createElement('dialog'); dl.innerHTML = `<form method="dialog"><div class="dh"><b>Ticket #${esc(d.n)} transcript</b></div><div class="db"><pre style="white-space:pre-wrap;max-height:60vh;overflow:auto;margin:0">${esc(txt)}</pre><div class="sp"></div><button class="btn" value="cancel">Close</button></div></form>`; document.body.appendChild(dl); dl.addEventListener('close', () => dl.remove()); dl.showModal(); } catch (e) { toast(e.message); } },
+  dCommands: async () => { try { await api('/api/admin/discord/commands', { method: 'POST' }); dResult = 'Slash commands registered: /verify /invite /team /ticket'; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
   dInvite: async () => { try { const r = await api('/api/admin/discord/invite', { method: 'POST' }); dcfg.invite = r.invite; dResult = 'Invite created: ' + r.invite; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
   dTeams: async () => { save(); await new Promise(r => setTimeout(r, 600)); try { const r = await api('/api/admin/discord/teams', { method: 'POST', body: JSON.stringify({ tid: cur().id }) }); dResult = r.results.map(x => `${x.team}: ${x.added} given the role${x.missing ? `, ${x.missing} not verified / not in server` : ''}`).join('\n'); } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
   demoT: () => formDialog('Demo tournament', `<label>Format <select name="fmt">${Object.entries(VT.FORMATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><p class="mut">Creates sample teams, results, a live match and stats.</p>`, d => { const t = makeDemo(d.querySelector('form').fmt.value); S.list.push(t); S.cur = t.id; S.tab = 'overview'; render(); toast('Demo tournament created'); }),
