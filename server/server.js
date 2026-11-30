@@ -176,7 +176,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         if (b.website) return json(200, { ok: true }); // honeypot
         const t = db.tournaments.find(x => x.id === b.tid);
         if (!t || !t.signupsOpen) return json(400, { error: 'Signups are closed.' });
-        const party = str(b.party, 40).trim(), teamName = str(b.teamName, 40).trim(), riotId = str(b.riotId, 40).trim(), discordIn = str(b.discord, 60).trim(), agent = str(b.agent, 20).trim(), note = str(b.note, 200).trim();
+        const party = str(b.party, 40).trim(), teamName = str(b.teamName, 40).trim(), riotId = str(b.riotId, 40).trim(), discordIn = str(b.discord, 60).trim(), agent = str(b.agent, 20).trim(), note = str(b.note, 200).trim(), proof = httpUrl(str(b.proof, 300).trim());
         const rank = RANKS.includes(b.rank) ? b.rank : 'Unranked', role = ROLES.includes(b.role) ? b.role : 'Flex';
         if (!RIOT_ID.test(riotId)) return json(400, { error: 'Enter your Riot ID like Name#TAG.' });
         const dv = discord.verifiedUser(req);
@@ -191,7 +191,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         let waitlist = false;
         if (taken >= cap) { if (t.waitlist === false || taken >= cap + 20) return json(400, { error: 'Signups are full.' }); waitlist = true; }
         const token = crypto.randomBytes(12).toString('base64url');
-        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord: discordName, discordId: dv ? dv.id : '', rank, role, agent, note, party, teamName, token, waitlist, at: Date.now() }); persist(); broadcast();
+        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord: discordName, discordId: dv ? dv.id : '', rank, role, agent, note, proof, party, teamName, token, waitlist, at: Date.now() }); persist(); broadcast();
         return json(200, { ok: true, me: token, waitlist, position: waitlist ? taken - cap + 1 : 0 });
       }
       if (p === '/api/signups' && req.method === 'GET') { if (!admin()) return; return json(200, db.signups.map(x => ({ ...x, checkedIn: checkins[x.token] || 0 }))); }

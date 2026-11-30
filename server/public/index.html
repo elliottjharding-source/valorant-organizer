@@ -170,6 +170,7 @@ const tabs={
   <div class="two"><div><label>Current rank</label><select name="rank">${o(VT.RANKS,'Unranked')}</select></div><div><label>Preferred role</label><select name="role">${o(VT.ROLES,'Flex')}</select></div></div>
   <label>Main agent <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="agent" list="ag" maxlength="20"><datalist id="ag">${VT.AGENTS.map(a=>`<option value="${a}">`).join('')}</datalist>
   <div class="two"><div><label>Party name <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="party" maxlength="40" placeholder="Same as your friends"></div><div><label>Team name <span style="text-transform:none;letter-spacing:0">(full 5-stacks)</span></label><input name="teamName" maxlength="40"></div></div>
+  <label>Rank proof <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="proof" type="url" maxlength="300" placeholder="Link to a screenshot of your in-game rank (Imgur, Discord, etc.)">
   <label>Notes <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="note" maxlength="200" placeholder="Availability, anything the organiser should know">
   <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;width:1px" aria-hidden="true">
   <p id="smsg" class="${msg.startsWith('✓')?'ok':'err'}">${esc(msg)}</p><button class="btn red" style="width:100%;justify-content:center;padding:13px">Sign up</button></form></div>

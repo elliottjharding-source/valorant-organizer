@@ -326,3 +326,12 @@ test('captain player stats, calendar feed, stream links and version history', as
   const cur = (await J('/api/admin/store', { headers: ADM }))[1].data; assert.notEqual(cur.list[0].name, 'Version Two', 'rolled back to the snapshot');
   assert.ok((await J('/api/admin/history', { headers: ADM }))[1].length >= 2, 'restoring snapshots the current data first');
 });
+
+test('signup keeps an https rank-proof link and drops other schemes', async () => {
+  await publish([{ id: 'tp', name: 'Proof', signupsOpen: true, teams: [], players: [], matches: [] }]);
+  const [c] = await post('/api/signups', { tid: 'tp', riotId: 'Pru#OCE1', discord: 'pru', rank: 'Gold', role: 'Flex', proof: 'https://i.imgur.com/a.png' });
+  assert.equal(c, 200);
+  await post('/api/signups', { tid: 'tp', riotId: 'Bad#OCE2', discord: 'bad', rank: 'Gold', role: 'Flex', proof: 'javascript:alert(1)' });
+  const [, l] = await J('/api/signups', { headers: ADM });
+  assert.equal(l.find(x => x.riotId === 'Pru#OCE1').proof, 'https://i.imgur.com/a.png'); assert.equal(l.find(x => x.riotId === 'Bad#OCE2').proof, '');
+});
