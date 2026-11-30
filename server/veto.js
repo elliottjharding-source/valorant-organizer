@@ -30,9 +30,15 @@ function createVeto({ dataDir, getDb, persist, broadcast, onDone, onCode }) {
   const pub = e => ({ steps: e.steps.map(s => ({ act: s.act, team: s.team, map: s.map, sideTeam: s.sideTeam, side: s.side })) });
   // keep the published state in sync with captain vetoes (they win over whatever the admin last pushed)
   function overlay(tournaments) {
-    for (const t of tournaments || []) for (const m of t.matches || []) { const e = store[m.id]; if (e) { m.veto = pub(e); m.teamVeto = true; } }
+    for (const t of tournaments || []) for (const m of t.matches || []) { const e = store[m.id]; if (e) { m.veto = pub(e); m.teamVeto = true;
+      if (e.stats) { m.stats = m.stats && typeof m.stats === 'object' ? m.stats : {}; for (const [pid, v] of Object.entries(e.stats)) { const o = m.stats[pid]; if (!o || (o.k === '' || o.k == null) && (o.d === '' || o.d == null) && !o.acs) m.stats[pid] = { ...v }; } } } }
   }
   function publish(mid) { const db = getDb(); overlay(db.tournaments); persist(); broadcast(); }
+  // players of the captain's team (from the published tournament)
+  function rosterOf(e, side) {
+    for (const t of getDb().tournaments || []) { const m = (t.matches || []).find(x => x.id === e.mid); if (m) { const tid = m[side]; return (t.players || []).filter(p => tid && p.teamId === tid).map(p => ({ id: p.id, riotId: p.riotId, role: p.role })); } }
+    return [];
+  }
   const sideOf = (e, k) => (k && e.tokA && safeEq(k, e.tokA) ? 'a' : k && e.tokB && safeEq(k, e.tokB) ? 'b' : null);
   function safeEq(a, b) { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); }
 
@@ -43,7 +49,8 @@ function createVeto({ dataDir, getDb, persist, broadcast, onDone, onCode }) {
       const e = store[mm[1]]; const k = new URL(req.url, 'http://x').searchParams.get('k');
       if (!e) return h.json(404, { error: 'No captain veto for this match.' }), true;
       const sd = sideOf(e, k), rp = e.reports || {};
-      return h.json(200, { side: sd, pool: e.pool, steps: pub(e).steps, turn: turn(e), code: sd ? e.code || '' : '', hasCode: !!e.code,
+      const roster = sd ? rosterOf(e, sd) : [];
+      return h.json(200, { roster, myStats: Object.fromEntries(roster.filter(r => e.stats && e.stats[r.id]).map(r => [r.id, e.stats[r.id]])), side: sd, pool: e.pool, steps: pub(e).steps, turn: turn(e), code: sd ? e.code || '' : '', hasCode: !!e.code,
         my: sd && rp[sd] ? { sa: rp[sd].sa, sb: rp[sd].sb } : null, reported: { a: !!rp.a, b: !!rp.b }, result: e.result || null, dispute: !!e.dispute }), true;
     }
     if ((p === '/api/veto/code' || p === '/api/veto/report') && req.method === 'POST') {
@@ -67,6 +74,18 @@ function createVeto({ dataDir, getDb, persist, broadcast, onDone, onCode }) {
       if (ra && rb) { if (ra.sa === rb.sa && ra.sb === rb.sb) { e.result = { sa, sb, at: Date.now() }; e.dispute = false; } else { e.dispute = true; e.result = null; } }
       e.at = Date.now(); save(); broadcast();
       return h.json(200, { ok: true, matched: !!e.result, dispute: !!e.dispute }), true;
+    }
+    if (p === '/api/veto/stats' && req.method === 'POST') {
+      if (h.over('veto3', h.ip, 60, 600e3)) return h.json(429, { error: 'Slow down.' }), true;
+      const b = JSON.parse(await h.readBody(req, 8e3)), e = store[str(b.mid, 20)];
+      if (!e) return h.json(404, { error: 'No captain veto for this match.' }), true;
+      const side = sideOf(e, b.k); if (!side) return h.json(403, { error: 'This link is view-only.' }), true;
+      if (!turn(e).done) return h.json(400, { error: 'Finish the map veto first.' }), true;
+      const ok = new Set(rosterOf(e, side).map(r => r.id)), rows = Array.isArray(b.rows) ? b.rows.slice(0, 10) : [];
+      const n = (v, max) => { if (v === '' || v == null) return ''; const x = Math.round(+v); return x >= 0 && x <= max ? x : ''; };
+      e.stats = e.stats || {};
+      for (const r of rows) { const id = str(r.pid, 20); if (!ok.has(id)) return h.json(400, { error: 'That player is not on your team.' }), true; e.stats[id] = { agent: str(r.agent, 20).trim(), k: n(r.k, 99), d: n(r.d, 99), a: n(r.a, 99), acs: n(r.acs, 999) }; }
+      e.at = Date.now(); save(); publish(e.mid); return h.json(200, { ok: true }), true;
     }
     if (p === '/api/veto' && req.method === 'POST') {
       if (h.over('veto', h.ip, 120, 600e3)) return h.json(429, { error: 'Slow down.' }), true;

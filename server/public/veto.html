@@ -68,8 +68,16 @@ function after(tu,side){
         <p style="margin:10px 0 0">${m?`<span class="ok2">You reported ${m.sa}–${m.sb}.</span> ${rep[other]?'The other captain has reported too.':'Waiting for the other captain…'}`:(rep[other]?'The other captain has already reported.':'')}</p></div>`;
     }
   }
+  if(side&&V.roster&&V.roster.length){
+    const my=V.myStats||{};
+    h+=`<div class="panel"><h2>3 · Player stats (optional)</h2><p>Enter your players' numbers from the scoreboard. They show on the player pages and stats tables.</p>
+      <div style="display:grid;gap:8px">${V.roster.map(r=>{const d=SD[r.id]||my[r.id]||{};return `<div class="fr" data-pid="${E(r.id)}"><span style="min-width:150px;font-weight:800">${E(r.riotId||'Player')}</span><select class="sa-ag"><option value="">Agent</option>${VT.AGENTS.map(g=>`<option${d.agent===g?' selected':''}>${E(g)}</option>`).join('')}</select>${['k','d','a','acs'].map(f=>`<input class="sc sa-${f}" type="number" min="0" placeholder="${f.toUpperCase()}" value="${d[f]??''}" style="width:70px">`).join('')}</div>`}).join('')}</div>
+      <p style="margin:10px 0 0"><button class="go" id="sst">Save stats</button></p></div>`;
+  }
   return h;
 }
+const SD={};
+document.addEventListener('input',e=>{const row=e.target.closest&&e.target.closest('[data-pid]');if(!row)return;SD[row.dataset.pid]={agent:row.querySelector('.sa-ag').value,k:row.querySelector('.sa-k').value,d:row.querySelector('.sa-d').value,a:row.querySelector('.sa-a').value,acs:row.querySelector('.sa-acs').value}});
 function render(){const app=$('#app');
   if(!V||!M){app.innerHTML='<div class="empty"><h2>Veto not found</h2>This link may be wrong, or the organiser has not opened the veto yet.</div>';return}
   document.title=`Map veto · ${nm('a')} vs ${nm('b')}`;
@@ -89,6 +97,7 @@ function render(){const app=$('#app');
    ${b}${after(tu,side)}<div class="grid">${cards}</div><h3>Order</h3><div class="steps">${V.steps.map((s,i)=>`<div class="st ${s.act} ${(!tu.done&&tu.i===i)?'cur':''}"><span class="k">${s.act}</span><span class="m">${s.map?E(s.map):'—'}</span><span class="mut">${s.team?E(nm(s.team)):s.act==='decider'?'remaining map':''}</span></div>`).join('')}</div>`;}
 document.addEventListener('click',async e=>{
   if(e.target.id==='spc'){const code=($('#pc').value||'').trim();if(code)act({_to:'code',code});return}
+  if(e.target.id==='sst'){const rows=[...document.querySelectorAll('[data-pid]')].map(r=>({pid:r.dataset.pid,agent:r.querySelector('.sa-ag').value,k:r.querySelector('.sa-k').value,d:r.querySelector('.sa-d').value,a:r.querySelector('.sa-a').value,acs:r.querySelector('.sa-acs').value}));act({_to:'stats',rows});return}
   if(e.target.id==='srep'){act({_to:'report',sa:$('#sa').value,sb:$('#sb').value});return}
 const sb=e.target.closest('[data-side]');if(sb){act({type:'side',side:sb.dataset.side});return}
   const mc=e.target.closest('[data-map]');if(mc){const n=mc.dataset.map,w=mc.dataset.need;if(confirm(`${w==='pick'?'Pick':'Ban'} ${n}? This can't be undone.`))act({type:w,map:n})}});

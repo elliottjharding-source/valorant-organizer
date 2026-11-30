@@ -288,3 +288,41 @@ test('news, rules, prizes and sponsors are sanitised; link previews carry the to
   const html = await (await fetch(B + '/')).text();
   assert.match(html, /<meta property="og:title" content="Preview &lt;b&gt;Cup&lt;\/b&gt; · Valorant OCE Tournament">/); assert.match(html, /og:description" content="A &quot;great&quot; event"/); assert.ok(!html.includes('<b>Cup</b>'), 'tournament names are escaped in the meta tags');
 });
+
+test('captain player stats, calendar feed, stream links and version history', async () => {
+  await publish([{ id: 't9', name: 'Feat Cup', tz: 'Australia/Sydney', stream: 'https://twitch.tv/oce', championName: 'Zed', archived: true,
+    teams: [team('a', 'Alpha'), team('b', 'Bravo')], players: [{ id: 'pa1', riotId: 'Ann#OCE', teamId: 'a' }, { id: 'pb1', riotId: 'Bob#OCE', teamId: 'b' }],
+    matches: [{ id: 'mf1', r: 0, i: 0, a: 'a', b: 'b', time: '2030-05-01T19:30', vod: 'https://youtu.be/x' }, { id: 'mf2', r: 0, i: 1, a: 'a', b: 'b', vod: 'javascript:alert(1)' }] }]);
+  const t = (await J('/api/state'))[1].tournaments.find(x => x.id === 't9');
+  assert.equal(t.stream, 'https://twitch.tv/oce'); assert.equal(t.archived, true); assert.equal(t.championName, 'Zed');
+  assert.equal(t.matches[0].vod, 'https://youtu.be/x'); assert.equal(t.matches[1].vod, '', 'only http(s) links are kept');
+  // calendar
+  const r = await fetch(B + '/calendar.ics?t=t9'), ics = await r.text();
+  assert.match(r.headers.get('content-type'), /text\/calendar/); assert.match(ics, /BEGIN:VEVENT/); assert.match(ics, /SUMMARY:Alpha vs Bravo/);
+  assert.match(ics, /DTSTART:20300501T093000Z/, '19:30 Sydney (AEST, UTC+10) is 09:30 UTC'); assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 1, 'matches without a time are skipped');
+  // captain stats
+  const steps = [{ act: 'ban', team: 'a' }, { act: 'ban', team: 'b' }, { act: 'decider' }];
+  const [, e] = await post('/api/admin/veto/open', { mid: 'mf1', tid: 't9', pool: ['Bind', 'Haven', 'Lotus'], steps }, ADM);
+  const st = (k, rows) => post('/api/veto/stats', { mid: 'mf1', k, rows });
+  assert.equal((await st(e.tokA, [{ pid: 'pa1', agent: 'Jett', k: 20, d: 10, a: 3, acs: 280 }]))[0], 400, 'must finish the veto first');
+  await post('/api/veto', { mid: 'mf1', k: e.tokA, type: 'ban', map: 'Bind' }); await post('/api/veto', { mid: 'mf1', k: e.tokB, type: 'ban', map: 'Haven' });
+  await post('/api/veto', { mid: 'mf1', k: e.tokA, type: 'side', side: 'Attack' });
+  assert.equal((await st(e.tokB, [{ pid: 'pa1', k: 1 }]))[0], 400, "cannot enter the other team's players");
+  assert.equal((await st('nope', [{ pid: 'pa1', k: 1 }]))[0], 403);
+  assert.equal((await st(e.tokA, [{ pid: 'pa1', agent: 'Jett', k: 20, d: 10, a: 3, acs: 280 }]))[0], 200);
+  const [, v] = await J(`/api/veto/mf1?k=${e.tokA}`); assert.deepEqual(v.roster.map(x => x.id), ['pa1']); assert.equal(v.myStats.pa1.k, 20);
+  assert.equal((await J('/api/veto/mf1'))[1].roster.length, 0, 'spectators get no roster');
+  const m = (await J('/api/state'))[1].tournaments.find(x => x.id === 't9').matches[0];
+  assert.equal(m.stats.pa1.agent, 'Jett'); assert.equal(m.stats.pa1.acs, 280);
+  // history
+  assert.equal((await J('/api/admin/history', { headers: { 'x-forwarded-for': '1.2.3.4' } }))[0], 401);
+  const put = o => J('/api/admin/store', { method: 'PUT', headers: ADM, body: JSON.stringify(o) });
+  await put({ list: [{ id: 'x', name: 'Version One' }] });
+  const [hs, hl] = await J('/api/admin/history', { headers: ADM }); assert.equal(hs, 200); assert.ok(hl.length >= 1);
+  const v1 = hl[hl.length - 1];
+  await J('/api/admin/store', { method: 'PUT', headers: ADM, body: JSON.stringify({ list: [{ id: 'y', name: 'Version Two' }] }) });
+  assert.equal((await post('/api/admin/history/restore', { id: '../x' }, ADM))[0], 404);
+  assert.equal((await post('/api/admin/history/restore', { id: v1.id }, ADM))[0], 200);
+  const cur = (await J('/api/admin/store', { headers: ADM }))[1].data; assert.notEqual(cur.list[0].name, 'Version Two', 'rolled back to the snapshot');
+  assert.ok((await J('/api/admin/history', { headers: ADM }))[1].length >= 2, 'restoring snapshots the current data first');
+});

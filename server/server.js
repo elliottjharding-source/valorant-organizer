@@ -28,6 +28,7 @@ function sanitize(body, mkLogo) {
       id: str(t.id, 20), name: str(t.name, 100), bo: +t.bo || 1, finalsBo: +t.finalsBo || 1,
       tz: okTz(t.tz), format: ['single', 'double', 'rr'].includes(t.format) ? t.format : 'single', signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
       players: (t.players || []).slice(0, 1000).map(x => ({ id: str(x.id, 20), riotId: str(x.riotId, 40), rank: RANKS.includes(x.rank) ? x.rank : 'Unranked', role: ROLES.includes(x.role) ? x.role : 'Flex', agent: str(x.agent, 20), party: str(x.party, 40), teamId: x.teamId ? str(x.teamId, 20) : null })), description: str(t.description, 4000), startDate: str(t.startDate, 40),
+      stream: httpUrl(t.stream), archived: !!t.archived, championName: str(t.championName, 60),
       rules: str(t.rules, 4000), prizes: str(t.prizes, 1500), waitlist: t.waitlist !== false, checkin: { from: +(t.checkin && t.checkin.from) || 0, to: +(t.checkin && t.checkin.to) || 0 },
       news: (Array.isArray(t.news) ? t.news : []).slice(0, 20).map(n => ({ id: str(n.id, 20), at: +n.at || 0, title: str(n.title, 120), body: str(n.body, 1500) })),
       sponsors: (Array.isArray(t.sponsors) ? t.sponsors : []).slice(0, 12).map(x => ({ name: str(x.name, 60), url: /^https?:\/\/[^\s"'<>]{1,300}$/.test(x.url || '') ? x.url : '', logo: /^https?:\/\/[^\s"'<>]{1,300}$/.test(x.logo || '') ? x.logo : '' })),
@@ -35,7 +36,7 @@ function sanitize(body, mkLogo) {
       teams: (t.teams || []).slice(0, 256).map(x => ({ id: str(x.id, 20), name: str(x.name, 60), players: str(x.players, 600), logo: mkLogo ? mkLogo(x.logo) : '', color: /^#[0-9a-fA-F]{6}$/.test(x.color || '') ? x.color : '' })),
       matches: (t.matches || []).slice(0, 600).map(m => ({
         id: str(m.id, 20), r: +m.r || 0, i: +m.i || 0, a: m.a ? str(m.a, 20) : null, b: m.b ? str(m.b, 20) : null,
-        teamVeto: !!m.teamVeto, br: ['W', 'L', 'G', 'R'].includes(m.br) ? m.br : 'W', rd: +m.rd || 0, name: str(m.name, 40), dead: !!m.dead, skip: !!m.skip, reset: !!m.reset, seed: !!m.seed, ff: !!m.ff, sa: m.sa === 'FF' ? 'FF' : num(m.sa), sb: m.sb === 'FF' ? 'FF' : num(m.sb), winner: m.winner ? str(m.winner, 20) : null, bye: !!m.bye, live: !!m.live, time: str(m.time, 30),
+        vod: httpUrl(m.vod), teamVeto: !!m.teamVeto, br: ['W', 'L', 'G', 'R'].includes(m.br) ? m.br : 'W', rd: +m.rd || 0, name: str(m.name, 40), dead: !!m.dead, skip: !!m.skip, reset: !!m.reset, seed: !!m.seed, ff: !!m.ff, sa: m.sa === 'FF' ? 'FF' : num(m.sa), sb: m.sb === 'FF' ? 'FF' : num(m.sb), winner: m.winner ? str(m.winner, 20) : null, bye: !!m.bye, live: !!m.live, time: str(m.time, 30),
         code: t.publicCodes ? str(m.code, 40) : '',
         cur: m.cur && typeof m.cur === 'object' ? { map: str(m.cur.map, 30), ra: num(m.cur.ra), rb: num(m.cur.rb) } : null,
         stats: Object.fromEntries(Object.entries(m.stats && typeof m.stats === 'object' ? m.stats : {}).slice(0, 30).map(([k, v]) => [str(k, 20), { agent: str(v && v.agent, 20), k: num(v && v.k), d: num(v && v.d), a: num(v && v.a), acs: num(v && v.acs) }])),
@@ -64,6 +65,9 @@ async function getMapArt() {
 }
 
 const STARTED = Date.now();
+const httpUrl = v => (/^https?:\/\/[^\s"'<>]{1,300}$/.test(v || '') ? v : '');
+// the shared browser library, loaded once so the server can do the same time-zone maths as the pages
+const VTs = (() => { try { const vm = require('vm'), ctx = { window: {} }; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, 'public/vt.js'), 'utf8'), ctx); return ctx.window.VT; } catch { return null; } })();
 function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = console.log }) {
   if (!key || key.length < 8) throw new Error('ADMIN_KEY must be at least 8 characters.');
   fs.mkdirSync(dataDir, { recursive: true });
@@ -94,6 +98,13 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
     try { if (!fs.existsSync(f)) fs.writeFileSync(f, buf); } catch { return ''; }
     return '/api/logo/' + name;
   };
+  // version history: a snapshot of the organizer data at most every 5 minutes (and before every restore); the newest 60 are kept
+  const HIST = path.join(dataDir, 'history'); let lastSnap = 0, lastSnapBody = '';
+  try { fs.mkdirSync(HIST, { recursive: true }); const fl = fs.readdirSync(HIST).sort(); if (fl.length) lastSnap = +fl[fl.length - 1].replace(/\D/g, '') || 0; } catch {}
+  function snapshot(body, force) {
+    try { if (!force && (Date.now() - lastSnap < 300e3 || body === lastSnapBody)) return; const id = String(Date.now()); fs.writeFileSync(path.join(HIST, id + '.json'), body); lastSnap = +id; lastSnapBody = body; const all = fs.readdirSync(HIST).sort(); all.slice(0, Math.max(0, all.length - 60)).forEach(f => fs.unlinkSync(path.join(HIST, f))); } catch {}
+  }
+  const histList = () => { try { return fs.readdirSync(HIST).filter(f => /^\d+\.json$/.test(f)).sort().reverse().map(f => { const id = f.replace('.json', ''); let sum = {}; try { const d = JSON.parse(fs.readFileSync(path.join(HIST, f), 'utf8')); sum = { tournaments: (d.list || []).length, names: (d.list || []).map(t => t.name).slice(0, 4), players: (d.list || []).reduce((a, t) => a + (t.players || []).length, 0), teams: (d.list || []).reduce((a, t) => a + (t.teams || []).length, 0), matches: (d.list || []).reduce((a, t) => a + (t.matches || []).filter(m => m.winner && !m.bye).length, 0) }; } catch {} return { id, at: +id, size: fs.statSync(path.join(HIST, f)).size, ...sum }; }); } catch { return []; } };
   // player check-ins: token -> timestamp (the organizer panel mirrors these into the players)
   const CHECKINS = path.join(dataDir, 'checkins.json'); let checkins = {}; try { checkins = JSON.parse(fs.readFileSync(CHECKINS, 'utf8')) || {}; } catch {}
   const saveCheckins = () => { fs.writeFileSync(CHECKINS + '.tmp', JSON.stringify(checkins)); fs.renameSync(CHECKINS + '.tmp', CHECKINS); };
@@ -124,8 +135,18 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/api/admin/store' && req.method === 'PUT') {
         if (!admin()) return; const body = await readBody(req, 20e6); JSON.parse(body); // validate
         const tmp = ADMIN_FILE + '.tmp'; fs.writeFileSync(tmp, body); fs.renameSync(tmp, ADMIN_FILE);
+        snapshot(body);
         const day = new Date().toISOString().slice(0, 10), bd = path.join(dataDir, 'backups'), bf = path.join(bd, day + '.json');
         try { fs.mkdirSync(bd, { recursive: true }); if (!fs.existsSync(bf)) { fs.writeFileSync(bf, body); const all = fs.readdirSync(bd).sort(); all.slice(0, Math.max(0, all.length - 14)).forEach(f => fs.unlinkSync(path.join(bd, f))); } } catch {}
+        return json(200, { ok: true });
+      }
+      if (p === '/api/admin/history' && req.method === 'GET') { if (!admin()) return; return json(200, histList()); }
+      if (p === '/api/admin/history/restore' && req.method === 'POST') {
+        if (!admin()) return; const b = JSON.parse(await readBody(req, 1e3)), id = String(b.id || '');
+        if (!/^\d+$/.test(id) || !fs.existsSync(path.join(HIST, id + '.json'))) return json(404, { error: 'That version no longer exists.' });
+        try { snapshot(fs.readFileSync(ADMIN_FILE, 'utf8'), true); } catch {}
+        const body = fs.readFileSync(path.join(HIST, id + '.json'), 'utf8'); JSON.parse(body);
+        fs.writeFileSync(ADMIN_FILE + '.tmp', body); fs.renameSync(ADMIN_FILE + '.tmp', ADMIN_FILE); lastSnapBody = ''; broadcast();
         return json(200, { ok: true });
       }
       if (p === '/api/admin/lookup/status' && req.method === 'GET') { if (!admin()) return; return json(200, { configured: tracker.configured() }); }
@@ -176,6 +197,18 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/api/signups' && req.method === 'GET') { if (!admin()) return; return json(200, db.signups.map(x => ({ ...x, checkedIn: checkins[x.token] || 0 }))); }
       if (p === '/api/admin/checkins' && req.method === 'GET') { if (!admin()) return; return json(200, checkins); }
       if (p.startsWith('/api/signups/') && req.method === 'DELETE') { if (!admin()) return; const id = p.split('/').pop(); db.signups = db.signups.filter(s => s.id !== id); persist(); broadcast(); return json(200, { ok: true }); }
+      if (p === '/calendar.ics' && req.method === 'GET') {
+        const q = new URL(req.url, 'http://x').searchParams.get('t'), t = db.tournaments.find(x => x.id === q) || db.tournaments[0];
+        const base = (process.env.PUBLIC_URL || '').replace(/\/+$/, '') || `${(req.headers['x-forwarded-proto'] || 'http').split(',')[0]}://${req.headers.host}`;
+        const fold = l => (l.length <= 73 ? l : l.match(/.{1,73}/g).join('\r\n ')), ts = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''), esc2 = x => String(x).replace(/\\/g, '\\\\').replace(/[,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
+        const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Valorant OCE Tournament Maker//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:' + esc2(t ? t.name : 'Valorant OCE Tournament'), 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
+        if (t && VTs) for (const m of t.matches || []) {
+          if (!m.time || !m.a || !m.b || m.bye || m.dead) continue; const start = VTs.parseTz(m.time, t.tz); if (isNaN(start)) continue;
+          const nm = id => (t.teams.find(x => x.id === id) || {}).name || 'TBD';
+          out.push('BEGIN:VEVENT', `UID:${m.id}@oce-tournament`, 'DTSTAMP:' + ts(Date.now()), 'DTSTART:' + ts(start), 'DTEND:' + ts(start + 60 * 60000), fold('SUMMARY:' + esc2(`${nm(m.a)} vs ${nm(m.b)} — ${t.name}`)), fold('DESCRIPTION:' + esc2(`${VTs.mname(t, m)} · BO${VTs.boOf(t, m)}${m.winner ? ' · finished' : ''}\n${base}/`)), 'URL:' + base + '/', 'STATUS:CONFIRMED', 'END:VEVENT');
+        }
+        out.push('END:VCALENDAR'); res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Content-Disposition': 'inline; filename="tournament.ics"' }); return res.end(out.join('\r\n') + '\r\n');
+      }
       if (p === '/api/logo' || p.startsWith('/api/logo/')) {
         const m = /^\/api\/logo\/([a-f0-9]{40})\.(png|jpg|webp)$/.exec(p), f = m && path.join(LOGOS, m[1] + '.' + m[2]);
         if (!f || !fs.existsSync(f)) { res.writeHead(404); return res.end('Not found'); }

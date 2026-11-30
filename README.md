@@ -82,3 +82,10 @@ All server state lives in `DATA_DIR` (tournaments, signups, Discord links, daily
 ## Player tracker info & rank verification
 - **tracker.gg links:** every player has a "tracker.gg ↗" link (admin Players tab, public team cards and player profiles). No key needed.
 - **Rank check:** tracker.gg has no public API for third-party apps (its Valorant data comes from Riot's own API, which needs an approved production key), so rank lookup goes through the community **HenrikDev API**. Get a free *Basic* key from their Discord (docs.henrikdev.xyz) and set it on the server as `HENRIK_API_KEY`. Then Players tab → **🔎 Check ranks** (rate-limited, results cached 1 h) fills each player's *verified* rank, current/peak tier, level and region. A ⚠ shows when the verified rank differs from what the player claimed; **Use verified ranks** overwrites the claimed ones. Verified ranks are used for team balancing, seeding and the public pages. This is an unofficial API: it can change or be rate-limited, and the app keeps working without it.
+
+## More features
+- **Captain stats**: after a veto, captains can enter their players' agent/K/D/A/ACS on their veto link (never overwrites organiser-entered stats).
+- **Schedule tab + calendar feed**: `/calendar.ics?t=<tournament id>` (also `webcal://`) keeps every match in players' calendars up to date.
+- **Version history**: Settings → Version history. Snapshots every ≥5 minutes (newest 60 kept); restoring snapshots the current data first.
+- **Duplicate / archive**: Settings → Duplicate this tournament; tick "Archived" to move it to "Past tournaments" on the public site.
+- **Stream + VOD links**: a stream link adds a "Watch live" button; each match can have a VOD link shown on the Schedule tab.
