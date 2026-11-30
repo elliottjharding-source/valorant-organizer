@@ -25,13 +25,13 @@ function sanitize(body) {
   for (const t of (Array.isArray(body.tournaments) ? body.tournaments : []).slice(0, 50)) {
     out.push({
       id: str(t.id, 20), name: str(t.name, 100), bo: +t.bo || 1, finalsBo: +t.finalsBo || 1,
-      tz: okTz(t.tz), signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
+      tz: okTz(t.tz), format: ['single', 'double', 'rr'].includes(t.format) ? t.format : 'single', signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
       players: (t.players || []).slice(0, 1000).map(x => ({ id: str(x.id, 20), riotId: str(x.riotId, 40), rank: RANKS.includes(x.rank) ? x.rank : 'Unranked', role: ROLES.includes(x.role) ? x.role : 'Flex', agent: str(x.agent, 20), party: str(x.party, 40), teamId: x.teamId ? str(x.teamId, 20) : null })), description: str(t.description, 4000), startDate: str(t.startDate, 40),
       scene: SCENES.includes(t.scene) ? t.scene : 'auto', scenePlayer: str(t.scenePlayer, 20), casters: str(t.casters, 120), ticker: str(t.ticker, 240), featured: str(t.featured, 20),
       teams: (t.teams || []).slice(0, 256).map(x => ({ id: str(x.id, 20), name: str(x.name, 60), players: str(x.players, 600), logo: /^https?:\/\/[^\s"'<>]{1,300}$/.test(x.logo || '') ? x.logo : '', color: /^#[0-9a-fA-F]{6}$/.test(x.color || '') ? x.color : '' })),
       matches: (t.matches || []).slice(0, 600).map(m => ({
         id: str(m.id, 20), r: +m.r || 0, i: +m.i || 0, a: m.a ? str(m.a, 20) : null, b: m.b ? str(m.b, 20) : null,
-        teamVeto: !!m.teamVeto, sa: num(m.sa), sb: num(m.sb), winner: m.winner ? str(m.winner, 20) : null, bye: !!m.bye, live: !!m.live, time: str(m.time, 30),
+        teamVeto: !!m.teamVeto, br: ['W', 'L', 'G', 'R'].includes(m.br) ? m.br : 'W', rd: +m.rd || 0, name: str(m.name, 40), dead: !!m.dead, skip: !!m.skip, reset: !!m.reset, seed: !!m.seed, ff: !!m.ff, sa: m.sa === 'FF' ? 'FF' : num(m.sa), sb: m.sb === 'FF' ? 'FF' : num(m.sb), winner: m.winner ? str(m.winner, 20) : null, bye: !!m.bye, live: !!m.live, time: str(m.time, 30),
         code: t.publicCodes ? str(m.code, 40) : '',
         cur: m.cur && typeof m.cur === 'object' ? { map: str(m.cur.map, 30), ra: num(m.cur.ra), rb: num(m.cur.rb) } : null,
         stats: Object.fromEntries(Object.entries(m.stats && typeof m.stats === 'object' ? m.stats : {}).slice(0, 30).map(([k, v]) => [str(k, 20), { agent: str(v && v.agent, 20), k: num(v && v.k), d: num(v && v.d), a: num(v && v.a), acs: num(v && v.acs) }])),

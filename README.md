@@ -54,3 +54,11 @@ Discord tab → **Build my server** creates: roles *Organizer, Caster, Captain, 
 - Every tournament has a **time zone** (Settings, default Australia/Sydney — AEST/AEDT). All match times are stored as wall-clock times in that zone and shown with the zone name; viewers in other zones also see "your time". Countdowns, autopilot scheduling and overlays all use it (daylight saving handled).
 - Public site: **Find my team** (type your Riot ID → team, next match, opponent, time, veto link) and **Add to calendar** (.ics) on every scheduled match.
 - Tests: `npm test` (Node's built-in runner, no installs) — signups/party cap, veto turn rules, party code + agreeing/disputed results, auth, sanitising, backups, time zones.
+
+## Formats: single elimination, double elimination, round robin
+Choose the format when creating a tournament (or in Settings before generating the bracket).
+- **Double elimination** — winners bracket, losers bracket, grand final with an automatic bracket reset (the reset match only appears if the losers-bracket team wins the grand final). Byes flow through both brackets, so any team count from 3 to 64+ works.
+- **Round robin** — everyone plays everyone; live standings table (wins, then score difference); the leader is champion once all matches are played.
+- **Seeding** — by average rank, team-list order, or random.
+- **Forfeit** — record a walkover from the match panel.
+The same engine (`server/public/vt.js`) drives the organizer panel, public site, overlays and autopilot, and is covered by `npm test` (hundreds of randomised tournaments).

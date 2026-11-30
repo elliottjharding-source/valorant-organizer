@@ -41,11 +41,11 @@ let pending = [], pushTimer = null;
 const setSync = txt => { const el = $('#sync'); if (el) el.textContent = txt; };
 const base = () => S.site.url.trim().replace(/\/+$/, '');
 const members = (t, tm) => t.players.filter(p => p.teamId === tm.id);
-const pubState = () => ({ tournaments: S.list.map(t => ({ id: t.id, name: t.name, bo: t.bo, finalsBo: t.finalsBo, signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: t.maxTeams ?? 16, maxPlayers: t.maxPlayers ?? 50, tz: t.tz || VT.DEF_TZ, description: t.description || '', startDate: t.startDate || '', publicCodes: !!t.publicCodes, pool: t.pool,
+const pubState = () => ({ tournaments: S.list.map(t => ({ id: t.id, name: t.name, bo: t.bo, finalsBo: t.finalsBo, signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, format: VT.fmtOf(t), maxTeams: t.maxTeams ?? 16, maxPlayers: t.maxPlayers ?? 50, tz: t.tz || VT.DEF_TZ, description: t.description || '', startDate: t.startDate || '', publicCodes: !!t.publicCodes, pool: t.pool,
   players: t.players.map(p => ({ id: p.id, riotId: p.riotId, rank: p.rank, role: p.role, agent: p.agent || '', party: p.party || '', teamId: p.teamId })),
   scene: t.scene || 'auto', scenePlayer: t.scenePlayer || '', casters: t.casters || '', ticker: t.ticker || '', featured: t.featured || '',
   teams: t.teams.map(x => ({ id: x.id, name: x.name, logo: x.logo || '', color: x.color || '', players: members(t, x).map(p => p.riotId).join('\n') })),
-  matches: t.matches.map(m => ({ id: m.id, r: m.r, i: m.i, a: m.a, b: m.b, sa: m.sa, sb: m.sb, winner: m.winner, bye: m.bye, live: !!m.live, time: m.time, code: m.code, cur: m.cur || null, stats: m.stats || {}, veto: m.veto && { steps: m.veto.steps } })) })) });
+  matches: t.matches.map(m => ({ id: m.id, r: m.r, i: m.i, br: m.br || 'W', rd: m.rd || 0, name: m.name || '', dead: !!m.dead, skip: !!m.skip, reset: !!m.reset, seed: !!m.seed, ff: !!m.ff, a: m.a, b: m.b, sa: m.sa, sb: m.sb, winner: m.winner, bye: m.bye, live: !!m.live, time: m.time, code: m.code, cur: m.cur || null, stats: m.stats || {}, veto: m.veto && { steps: m.veto.steps } })) })) });
 const api = (path, opt = {}) => fetch(base() + path, { ...opt, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.site.key.trim() } }).then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); });
 async function pushNow() { if (!S.site.url || (!S.site.key && !S.site.local)) return toast('Set website URL + key in Settings'); setSync('⟳ syncing'); try { await api('/api/state', { method: 'PUT', body: JSON.stringify(pubState()) }); setSync('● site synced ' + new Date().toLocaleTimeString()); } catch (e) { setSync('✕ sync failed: ' + e.message); } }
 function schedulePush() { if (!S.site.auto || !S.site.url || (!S.site.key && !S.site.local)) return; clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 1200); }
@@ -54,30 +54,13 @@ const toast = msg => { const el = $('#toast'); el.textContent = msg; el.classLis
 const copy = async txt => { try { await navigator.clipboard.writeText(txt); toast('Copied'); } catch { toast('Copy failed'); } };
 
 // ---------- bracket logic ----------
-const seedOrder = n => { let o = [1]; while (o.length < n) { const m = o.length * 2 + 1; o = o.flatMap(x => [x, m - x]); } return o; };
-const roundsOf = t => Math.max(...t.matches.map(m => m.r)) + 1;
-const boOf = (t, m) => (m.r === roundsOf(t) - 1 ? t.finalsBo : t.bo);
+const roundsOf = t => VT.rcount(t);
+const boOf = (t, m) => VT.boOf(t, m);
 const teamOf = (t, id) => t.teams.find(x => x.id === id);
-const roundName = (t, r) => { const n = roundsOf(t) - r; return n === 1 ? 'Final' : n === 2 ? 'Semi-finals' : n === 3 ? 'Quarter-finals' : 'Round ' + (r + 1); };
-const label = (t, m, s) => { const x = teamOf(t, m[s]); return x ? x.name : (m.r === 0 ? 'BYE' : 'TBD'); };
-
-function generate(t) {
-  const n = t.teams.length, size = 2 ** Math.ceil(Math.log2(Math.max(2, n))), order = seedOrder(size);
-  t.matches = [];
-  for (let r = 0, c = size / 2; c >= 1; r++, c /= 2)
-    for (let i = 0; i < c; i++) t.matches.push({ id: uid(), r, i, a: null, b: null, sa: '', sb: '', winner: null, code: '', time: '', notes: '', veto: null });
-  t.matches.filter(m => m.r === 0).forEach(m => { m.a = t.teams[order[m.i * 2] - 1]?.id || null; m.b = t.teams[order[m.i * 2 + 1] - 1]?.id || null; });
-  t.generated = true; recompute(t);
-}
-function recompute(t) {
-  const by = (r, i) => t.matches.find(m => m.r === r && m.i === i);
-  [...t.matches].sort((x, y) => x.r - y.r).forEach(m => {
-    if (m.r > 0) { m.a = by(m.r - 1, m.i * 2).winner; m.b = by(m.r - 1, m.i * 2 + 1).winner; }
-    const bye = m.r === 0 && !!m.a !== !!m.b;
-    if (bye) { m.winner = m.a || m.b; m.bye = true; }
-    else { m.bye = false; if (m.winner && m.winner !== m.a && m.winner !== m.b) { m.winner = null; m.sa = m.sb = ''; } }
-  });
-}
+const roundName = (t, m) => VT.mname(t, m);
+const label = (t, m, s) => VT.slot(t, m, s);
+const generate = t => VT.generate(t);
+const recompute = t => VT.recompute(t);
 const status = (t, m) => m.winner ? (m.bye ? 'bye' : 'done') : (m.a && m.b ? 'live' : 'tbd');
 
 // ---------- veto logic ----------
@@ -94,7 +77,7 @@ const curStep = v => v.steps.findIndex(s => !s.map);
 function autoDecider(v) { const i = curStep(v); if (i >= 0 && v.steps[i].act === 'decider') { const left = v.pool.filter(m => !v.steps.some(s => s.map === m)); if (left.length === 1) v.steps[i].map = left[0]; } }
 function summary(t, m) {
   const A = label(t, m, 'a'), B = label(t, m, 'b'), v = m.veto;
-  let s = `${roundName(t, m.r)} — ${A} vs ${B} (BO${boOf(t, m)})\n`;
+  let s = `${roundName(t, m)} — ${A} vs ${B} (BO${boOf(t, m)})\n`;
   if (m.time) s += `Time: ${m.time.replace('T', ' ')}\n`;
   if (m.code) s += `Party code: ${m.code}\n`;
   if (v) { const bans = v.steps.filter(x => x.act === 'ban' && x.map).map(x => `${x.map} (${x.team === 'a' ? A : B})`); if (bans.length) s += `Bans: ${bans.join(', ')}\n`;
@@ -163,12 +146,12 @@ function teamMakerDialog() {
 }
 
 // ---------- demo data ----------
-function makeDemo() {
+function makeDemo(fmt) {
   const R = a => a[Math.floor(Math.random() * a.length)], rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
   const names = ['Phantom Five', 'Spike Rush', 'Night Owls', 'Radiant Rats', 'Eco Kings', 'Clutch City', 'Ult Orb', 'Flash Point'];
   const colors = ['#4aa8ff', '#ff4655', '#3ddc97', '#f5b942', '#b08cff', '#ff8a3d', '#2fd0c8', '#ff6fb1'];
   const day = d => VT.toInputTz(Date.now() + d * 3600e3, VT.DEF_TZ);
-  const t = { id: uid(), name: 'Demo Cup', bo: 1, finalsBo: 3, teams: [], players: [], matches: [], generated: false, pool: DEFAULT_POOL.slice(), maxPlayers: 50, signupsOpen: true, maxTeams: 16,
+  const t = { id: uid(), name: 'Demo Cup', format: fmt || 'single', seeding: 'rank', bo: 1, finalsBo: 3, teams: [], players: [], matches: [], generated: false, pool: DEFAULT_POOL.slice(), maxPlayers: 50, signupsOpen: true, maxTeams: 16,
     tz: VT.DEF_TZ, description: 'Demo tournament with sample teams, results and stats. Delete it any time in Settings.', startDate: day(-1), publicCodes: false, scene: 'auto', casters: 'Demo Caster & Co-Caster', ticker: 'Valorant OCE Tournament Maker · demo tournament · try the on-air controller in the Broadcast tab' };
   names.forEach((n, i) => { const tm = { id: uid(), name: n, players: '', color: colors[i] }; t.teams.push(tm);
     for (let k = 0; k < 5; k++) t.players.push({ id: uid(), riotId: `${n.split(' ')[0]}${k + 1}#${['EUW', 'NA1', 'GG', 'VAL', 'TAG'][k]}`, discord: n.split(' ')[0].toLowerCase() + (k + 1), rank: VT.RANKS[2 + ((i + k * 2) % 7)], role: VT.ROLES[(k + 1) % 5], agent: '', party: n, teamId: tm.id }); });
@@ -178,11 +161,13 @@ function makeDemo() {
     steps.forEach((st, i) => { st.map = pool[i]; if (st.act !== 'ban') { st.sideTeam = st.sideTeam || R(['a', 'b']); st.side = R(['Attack', 'Defend']); } });
     m.veto = { pool: t.pool.slice(), steps: full ? steps : steps.map((st, i) => (i < 3 ? st : { ...st, map: null, side: null })) }; };
   const stats = m => { m.stats = {}; t.players.filter(p => p.teamId === m.a || p.teamId === m.b).forEach(p => { m.stats[p.id] = { agent: R(VT.AGENTS), k: rnd(8, 26), d: rnd(8, 20), a: rnd(2, 11), acs: rnd(140, 320) }; }); };
-  const r0 = t.matches.filter(m => m.r === 0).sort((a, b) => a.i - b.i);
-  r0.forEach((m, i) => { m.time = day(i - 2); m.code = 'DEMO' + (i + 1); });
-  [r0[0], r0[1]].forEach(m => { sim(m, true); stats(m); const w = Math.random() < .5; m.sa = w ? 13 : rnd(4, 11); m.sb = w ? rnd(4, 11) : 13; m.winner = w ? m.a : m.b; });
-  sim(r0[2], true); stats(r0[2]); r0[2].live = true; r0[2].sa = 0; r0[2].sb = 0; r0[2].cur = { map: r0[2].veto.steps[r0[2].veto.steps.length - 1].map, ra: 7, rb: 5 };
-  sim(r0[3], false);
+  const playable = () => t.matches.filter(m => m.a && m.b && !m.winner && !m.bye && !m.dead).sort((x, y) => x.r - y.r || x.i - y.i);
+  const target = { single: 2, double: 5, rr: 6 }[fmt || 'single'] ?? 2;
+  [...t.matches].sort((x, y) => x.r - y.r || x.i - y.i).forEach((m, k) => { m.time = day((k - target) * 0.7 - 0.5); m.code = 'DEMO' + (k + 1); });
+  for (let n = 0; n < target && playable().length; n++) { const m = playable()[0]; sim(m, true); stats(m); const w = Math.random() < .5; m.sa = w ? 13 : rnd(4, 11); m.sb = w ? rnd(4, 11) : 13; m.winner = w ? m.a : m.b; recompute(t); }
+  const rest = playable(), lv = rest[0], pv = rest[1];
+  if (lv) { sim(lv, true); stats(lv); lv.live = true; lv.sa = 0; lv.sb = 0; lv.cur = { map: lv.veto.steps[lv.veto.steps.length - 1].map, ra: 7, rb: 5 }; }
+  if (pv) sim(pv, false);
   recompute(t);
   return t;
 }
@@ -250,7 +235,7 @@ async function apTournament(t, a) {
     }
     // 7 · results
     if (a.results && e.result) { applyResult(t, m, e.result.sa, e.result.sb); apLog(t, `Result: ${nm(m, 'a')} ${e.result.sa}–${e.result.sb} ${nm(m, 'b')} (both captains agreed)`); changed = true; obsAuto('end'); await say(`✅ **${nm(m, 'a')} ${e.result.sa}–${e.result.sb} ${nm(m, 'b')}** — ${t.name}`);
-      const f = t.matches.find(x => x.r === roundsOf(t) - 1); if (f && f.winner) { apLog(t, `Champion: ${teamOf(t, f.winner).name}`); t.scene = 'summary'; await say(`🏆 **${teamOf(t, f.winner).name} win ${t.name}!** GG to everyone.`); } }
+      const ch = VT.champion(t); if (ch && !t.apChamp) { t.apChamp = ch; apLog(t, `Champion: ${teamOf(t, ch).name}`); t.scene = 'summary'; await say(`🏆 **${teamOf(t, ch).name} win ${t.name}!** GG to everyone.`); } }
     if (e.dispute && !m.winner && !m.apDispute) { m.apDispute = true; apLog(t, `Score dispute: ${nm(m, 'a')} vs ${nm(m, 'b')} — the captains reported different scores. Resolve it in the Autopilot tab.`, true); changed = true; await say(`⚠ **Score dispute:** ${nm(m, 'a')} vs ${nm(m, 'b')} — the organiser has been flagged.`); }
     if (!e.dispute && m.apDispute) { m.apDispute = false; }
   }
@@ -271,7 +256,7 @@ const views = {
     const ready = ms.filter(m => !m.winner && m.a && m.b), nxt = ready.filter(m => !m.live).sort((a, b) => (a.time || '9').localeCompare(b.time || '9') || a.r - b.r).slice(0, 6);
     const sp = pending.filter(x => x.tid === t.id).length, synced = !!(S.site.url && (S.site.key || S.site.local));
     const steps = [[t.signupsOpen || t.players.length > 0, 'Collect players (open signups)', 'players'], [t.teams.length >= 2, 'Form teams', 'teams'], [t.generated, 'Generate the bracket', 'bracket'], [t.generated && ready.length > 0 && ready.every(m => m.code), 'Set a party code on every ready match', 'matches'], [synced, 'Publish to a website', 'settings']];
-    const line = m => `<div class="team"><div class="grow"><b>${esc(label(t, m, 'a'))}</b> <span class="mut">vs</span> <b>${esc(label(t, m, 'b'))}</b><small>${t.generated ? roundName(t, m.r) : ''} ${m.time ? '· ' + esc(m.time.replace('T', ' ')) : ''}</small></div>${m.live ? '<span class="tag live">LIVE ' + esc(m.sa) + '–' + esc(m.sb) + '</span>' : ''}<button class="btn sm" data-act="open" data-id="${m.id}">Open</button></div>`;
+    const line = m => `<div class="team"><div class="grow"><b>${esc(label(t, m, 'a'))}</b> <span class="mut">vs</span> <b>${esc(label(t, m, 'b'))}</b><small>${t.generated ? roundName(t, m) : ''} ${m.time ? '· ' + esc(m.time.replace('T', ' ')) : ''}</small></div>${m.live ? '<span class="tag live">LIVE ' + esc(m.sa) + '–' + esc(m.sb) + '</span>' : ''}<button class="btn sm" data-act="open" data-id="${m.id}">Open</button></div>`;
     const urls = hostInfo && hostInfo.running ? hostInfo.urls : (S.site.url ? [S.site.url] : []);
     return `<div class="stats"><div class="stat"><b>${t.players.length}</b><span>Players</span></div><div class="stat"><b>${t.teams.length}<small>/${t.maxTeams ?? 16}</small></b><span>Teams</span></div><div class="stat"><b>${done}<small>/${ms.length}</small></b><span>Matches played</span></div>
       <div class="stat ${live.length ? 'hot' : ''}"><b>${live.length}</b><span>Live now</span></div><div class="stat"><b>${sp}</b><span>Pending signups</span></div></div>
@@ -317,18 +302,21 @@ const views = {
       <p class="mut">Enter each player's agent and K/D/A in the match (Bracket → open match → Player stats). Click a row for the player profile.</p></div>`;
   },
   bracket(t) {
-    if (!t.generated) return `<div class="card empty"><h2>${t.teams.length} teams</h2><p>Single-elimination bracket, seeded in team order. Byes go to top seeds.</p>
-      <button class="btn red" data-act="gen" ${t.teams.length < 2 ? 'disabled' : ''}>Generate bracket</button></div>`;
-    const R = roundsOf(t);
-    return `<div class="row" style="margin-bottom:10px"><button class="btn" data-act="reset">Reset bracket</button><span class="mut">Click a match for party code, map veto and result.</span></div>
-    <div class="bracket">${Array.from({ length: R }, (_, r) => `<div class="col"><h4>${roundName(t, r)} · BO${r === R - 1 ? t.finalsBo : t.bo}</h4><div class="cm">${t.matches.filter(m => m.r === r).sort((a, b) => a.i - b.i).map(m => matchCard(t, m)).join('')}</div></div>`).join('')}</div>
-    ${(() => { const f = t.matches.find(m => m.r === R - 1); return f.winner ? `<div class="card" style="margin-top:14px"><h2>🏆 Champion: ${esc(teamOf(t, f.winner).name)}</h2></div>` : ''; })()}`;
+    const f = VT.fmtOf(t), desc = { single: 'Single elimination: one loss and you\'re out. Byes go to the top seeds.', double: 'Double elimination: a team is out after two losses. Winners bracket, losers bracket, then a grand final (with a bracket reset if the losers-bracket team wins it).', rr: 'Round robin: every team plays every other team. The champion is the team with the most wins (ties broken by score difference).' }[f];
+    if (!t.generated) return `<div class="card empty"><h2>${t.teams.length} teams · ${VT.FORMATS[f]}</h2><p>${desc}</p><p class="mut">Seeding: ${{ rank: 'by average rank', order: 'team list order', random: 'random' }[t.seeding || 'order']}. Change the format and seeding in Settings.</p>
+      <button class="btn red" data-act="gen" ${t.teams.length < (f === 'double' ? 3 : 2) ? 'disabled' : ''}>Generate bracket</button>${f === 'double' && t.teams.length < 3 ? '<p style="color:var(--amb)">Double elimination needs at least 3 teams.</p>' : ''}</div>`;
+    const ch = VT.champion(t), st = f === 'rr' ? VT.standings(t) : null;
+    const colHtml = c => `<div class="col"><h4>${esc(c.title)} · BO${VT.boOf(t, c.matches[0])}</h4><div class="cm">${c.matches.map(m => matchCard(t, m)).join('')}</div></div>`;
+    return `<div class="row" style="margin-bottom:10px"><button class="btn" data-act="reset">Reset bracket</button><span class="tag tbd">${VT.FORMATS[f]}</span><span class="mut">Click a match for party code, map veto and result.</span></div>
+    ${st ? `<div class="card"><h2>Standings</h2><table><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>L</th><th>Diff</th></tr>${st.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${r.p}</td><td>${r.w}</td><td>${r.l}</td><td>${r.pf - r.pa > 0 ? '+' : ''}${r.pf - r.pa}</td></tr>`).join('')}</table></div>` : ''}
+    ${VT.sections(t).map(sec => `${sec.title && f !== 'rr' ? `<div class="sec" style="margin-top:14px">${esc(sec.title)}</div>` : ''}<div class="bracket">${sec.cols.map(colHtml).join('')}</div>`).join('')}
+    ${ch ? `<div class="card" style="margin-top:14px"><h2>🏆 Champion: ${esc(teamOf(t, ch).name)}</h2></div>` : ''}`;
   },
   matches(t) {
     if (!t.generated) return '<div class="card empty">Generate the bracket first.</div>';
     const ms = [...t.matches].filter(m => !m.bye).sort((a, b) => (a.time || '9').localeCompare(b.time || '9') || a.r - b.r || a.i - b.i);
     return `<div class="card"><table><tr><th>Round</th><th>Match</th><th>Time</th><th>Party code</th><th>Status</th><th></th></tr>${ms.map(m => `<tr>
-      <td>${roundName(t, m.r)}</td><td>${esc(label(t, m, 'a'))} <span class="mut">vs</span> ${esc(label(t, m, 'b'))}</td>
+      <td>${roundName(t, m)}</td><td>${esc(label(t, m, 'a'))} <span class="mut">vs</span> ${esc(label(t, m, 'b'))}</td>
       <td><input type="datetime-local" data-change="field" data-id="${m.id}" data-k="time" value="${esc(m.time)}"></td>
       <td><input class="code" size="10" placeholder="CODE" data-change="field" data-id="${m.id}" data-k="code" value="${esc(m.code)}"> <button class="btn sm" data-act="copyCode" data-id="${m.id}">Copy</button></td>
       <td><span class="tag ${status(t, m)}">${status(t, m) === 'done' ? esc(m.sa + '–' + m.sb) : status(t, m) === 'live' ? (m.live ? 'LIVE ' + esc(m.sa + '–' + m.sb) : 'ready') : 'waiting'}</span></td>
@@ -366,7 +354,7 @@ const views = {
         <p class="mut">Adds to the selected <b>Game scene</b> (or the current scene). The game capture hooks the VALORANT window automatically once the game is running. Valorant has no public spectator API, so the in-game camera/observer is still controlled in the game's own observer client.</p></div>`;
   },
   autopilot(t) {
-    const a = ap(t), st = [['Signups', t.players.length + ' players', t.players.length > 0], ['Teams', t.teams.length + ' teams', t.teams.length >= 2 && t.apTeams], ['Bracket', t.generated ? 'live' : 'waiting', t.generated], ['Matches', t.matches.filter(m => m.winner && !m.bye).length + '/' + t.matches.filter(m => !m.bye).length, t.generated && t.matches.filter(m => !m.bye).every(m => m.winner)], ['Champion', (() => { const f = t.generated && t.matches.find(m => m.r === roundsOf(t) - 1); return f && f.winner ? teamOf(t, f.winner).name : '—'; })(), t.generated && !!t.matches.find(m => m.r === roundsOf(t) - 1).winner]];
+    const a = ap(t), st = [['Signups', t.players.length + ' players', t.players.length > 0], ['Teams', t.teams.length + ' teams', t.teams.length >= 2 && t.apTeams], ['Bracket', t.generated ? 'live' : 'waiting', t.generated], ['Matches', t.matches.filter(m => m.winner && !m.bye).length + '/' + t.matches.filter(m => !m.bye).length, t.generated && t.matches.filter(m => !m.bye).every(m => m.winner)], ['Champion', (() => { const c = t.generated && VT.champion(t); return c ? teamOf(t, c).name : '—'; })(), !!(t.generated && VT.champion(t))]];
     const dis = t.matches.filter(m => !m.winner && vetoStore[m.id] && vetoStore[m.id].dispute);
     const chk = (k, l, h) => `<label class="chk" title="${esc(h || '')}"><input type="checkbox" data-change="apfield" data-k="${k}" ${a[k] ? 'checked' : ''}>${l}</label>`;
     return `<div class="page-h"><h1>Autopilot</h1><span class="tag ${a.on ? 'done' : 'tbd'}">${a.on ? '● running' : 'off'}</span></div>
@@ -424,6 +412,8 @@ const views = {
   settings(t) {
     return `<div class="card"><h2>Tournament</h2><div class="row"><input id="sn" value="${esc(t.name)}" data-change="rename">
       <label>Default <select data-change="bo">${[1, 3, 5].map(n => `<option ${t.bo === n ? 'selected' : ''} value="${n}">BO${n}</option>`).join('')}</select></label>
+      <label>Format <select data-change="tfield" data-k="format" ${t.generated ? 'disabled title="Reset the bracket to change the format"' : ''}>${Object.entries(VT.FORMATS).map(([k, v]) => `<option value="${k}" ${VT.fmtOf(t) === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Seeding <select data-change="tfield" data-k="seeding" ${t.generated ? 'disabled' : ''}><option value="rank" ${t.seeding === 'rank' ? 'selected' : ''}>By average rank</option><option value="order" ${t.seeding === 'order' ? 'selected' : ''}>Team list order</option><option value="random" ${t.seeding === 'random' ? 'selected' : ''}>Random</option></select></label>
       <label>Final <select data-change="fbo">${[1, 3, 5].map(n => `<option ${t.finalsBo === n ? 'selected' : ''} value="${n}">BO${n}</option>`).join('')}</select></label></div>
       <p class="mut">Format changes apply to new vetoes only.</p>
       <h3>Public page</h3><textarea data-change="tfield" data-k="description" placeholder="Description, rules, prizes…">${esc(t.description || '')}</textarea><div class="sp"></div>
@@ -506,7 +496,7 @@ function renderModal() {
   const tp = id => t.players.filter(p => p.teamId === id);
   const inp = (pid, f, v) => `<input data-change="mstat" data-id="${m.id}" data-pid="${pid}" data-f="${f}" value="${esc(v ?? '')}" ${f === 'agent' ? 'list="agents" style="width:120px" placeholder="Agent"' : 'type="number" min="0" style="width:62px" placeholder="' + f.toUpperCase() + '"'}>`;
   const statsBlock = ready ? [['a', A], ['b', B]].map(([k, nm2]) => `<h4 style="margin:10px 0 4px">${esc(nm2)}</h4>${tp(m[k]).length ? `<table class="st"><tr><th>Player</th><th>Agent</th><th>K</th><th>D</th><th>A</th><th>ACS</th></tr>${tp(m[k]).map(p => { const s = (m.stats && m.stats[p.id]) || {}; return `<tr><td>${esc(p.riotId)}</td><td>${inp(p.id, 'agent', s.agent)}</td><td>${inp(p.id, 'k', s.k)}</td><td>${inp(p.id, 'd', s.d)}</td><td>${inp(p.id, 'a', s.a)}</td><td>${inp(p.id, 'acs', s.acs)}</td></tr>`; }).join('')}</table>` : '<p class="mut">No players on this team — assign players in the Players tab.</p>'}`).join('') + `<datalist id="agents">${VT.AGENTS.map(a => `<option value="${a}">`).join('')}</datalist>` : '<p class="mut">Waiting for both teams.</p>';
-  $('#dlg').innerHTML = `<div class="dh"><b>${roundName(t, m.r)} · BO${boOf(t, m)}</b><button class="btn sm" data-act="close">✕</button></div><div class="db">
+  $('#dlg').innerHTML = `<div class="dh"><b>${roundName(t, m)} · BO${boOf(t, m)}</b><button class="btn sm" data-act="close">✕</button></div><div class="db">
     <h2>${esc(A)} <span class="mut">vs</span> ${esc(B)}</h2>
     <div class="row"><label>Party code <input class="code" id="mc" size="12" value="${esc(m.code)}" data-change="field" data-id="${m.id}" data-k="code"></label>
     <button class="btn sm" data-act="copyCode" data-id="${m.id}">Copy</button>
@@ -514,6 +504,7 @@ function renderModal() {
     <h3>Result</h3><div class="row">${esc(A)} <input type="number" min="0" size="3" style="width:60px" id="sa" value="${esc(m.sa)}"> – <input type="number" min="0" style="width:60px" id="sb" value="${esc(m.sb)}"> ${esc(B)}
     <button class="btn red" data-act="result" data-id="${m.id}" ${ready ? '' : 'disabled'}>Save final result</button>
     ${m.winner ? '' : `<span class="mut">Map</span><select id="lm">${['', ...((m.veto ? m.veto.steps.filter(x => x.map && x.act !== 'ban').map(x => x.map) : t.pool))].map(x => `<option ${(m.cur && m.cur.map) === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><span class="mut">Rounds</span><input type="number" min="0" id="ra" style="width:56px" value="${esc(m.cur ? m.cur.ra : '')}">–<input type="number" min="0" id="rb" style="width:56px" value="${esc(m.cur ? m.cur.rb : '')}"><button class="btn" data-act="liveScore" data-id="${m.id}" ${ready ? '' : 'disabled'}>${m.live ? 'Update live score' : '● Go live'}</button>${m.live ? `<button class="btn" data-act="endLive" data-id="${m.id}">End live</button>` : ''}`}
+    ${!m.winner && ready ? `<button class="btn sm" data-act="forfeit" data-id="${m.id}" data-w="a" title="Walkover: ${esc(A)} advances">${esc(A)} wins by forfeit</button><button class="btn sm" data-act="forfeit" data-id="${m.id}" data-w="b">${esc(B)} wins by forfeit</button>` : ''}
     ${m.winner && !m.bye ? `<button class="btn" data-act="clearResult" data-id="${m.id}">Clear</button><span class="tag done">Winner: ${esc(teamOf(t, m.winner).name)}</span>` : ''}</div>
     <h3>Map veto</h3>${veto}
     <h3>Player stats</h3>${statsBlock}
@@ -534,8 +525,9 @@ const M = id => cur().matches.find(m => m.id === id);
 const actions = {
   tab: d => { S.tab = d.tab; render(); },
   newT: () => formDialog('New tournament', `<div class="row"><input name="n" placeholder="Tournament name" style="flex:1" autofocus>
-    <label>Default <select name="bo"><option value="1">BO1</option><option value="3">BO3</option></select></label><label>Final <select name="fbo"><option value="1">BO1</option><option value="3" selected>BO3</option><option value="5">BO5</option></select></label></div>`, d => {
-    const f = d.querySelector('form'), t = { id: uid(), name: f.n.value.trim() || 'Untitled tournament', bo: +f.bo.value, finalsBo: +f.fbo.value, teams: [], matches: [], generated: false, pool: DEFAULT_POOL.slice(), players: [], maxPlayers: 50, signupsOpen: false, maxTeams: 16, description: '', startDate: '', publicCodes: false };
+    <label>Default <select name="bo"><option value="1">BO1</option><option value="3">BO3</option></select></label><label>Final <select name="fbo"><option value="1">BO1</option><option value="3" selected>BO3</option><option value="5">BO5</option></select></label>
+    <label>Format <select name="fmt">${Object.entries(VT.FORMATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div>`, d => {
+    const f = d.querySelector('form'), t = { id: uid(), name: f.n.value.trim() || 'Untitled tournament', format: f.fmt.value, seeding: 'rank', bo: +f.bo.value, finalsBo: +f.fbo.value, teams: [], matches: [], generated: false, pool: DEFAULT_POOL.slice(), players: [], maxPlayers: 50, signupsOpen: false, maxTeams: 16, description: '', startDate: '', publicCodes: false };
     S.list.push(t); S.cur = t.id; S.tab = 'overview'; render();
   }),
   addTeam: () => { const t = cur(), n = $('#tn').value.trim(); if (!n) return toast('Enter a team name'); const tm = { id: uid(), name: n, players: '' }; t.teams.push(tm);
@@ -572,7 +564,8 @@ const actions = {
   result: d => { const t = cur(), m = M(d.id), sa = parseInt($('#sa').value), sb = parseInt($('#sb').value);
     if (isNaN(sa) || isNaN(sb) || sa === sb) return toast('Enter a valid non-tied score');
     const was = m.live; m.sa = sa; m.sb = sb; m.live = false; m.winner = sa > sb ? m.a : m.b; recompute(t); render(); if (was) obsAuto('end'); },
-  clearResult: d => { const t = cur(), m = M(d.id); m.winner = null; m.live = false; m.sa = m.sb = ''; recompute(t); render(); },
+  forfeit: d => { const t = cur(), m = M(d.id); if (!confirm('Record a forfeit win for ' + label(t, m, d.w) + '?')) return; m.ff = true; m.live = false; m.sa = d.w === 'a' ? 'FF' : 0; m.sb = d.w === 'b' ? 'FF' : 0; m.winner = m[d.w]; recompute(t); render(); },
+  clearResult: d => { const t = cur(), m = M(d.id); m.ff = false; m.winner = null; m.live = false; m.sa = m.sb = ''; recompute(t); render(); },
   vetoStart: d => { const t = cur(), m = M(d.id), pool = t.pool.slice(); m.veto = { pool, steps: vetoPlan(pool.length, boOf(t, m)) }; autoDecider(m.veto); render(); },
   vetoMap: d => { const v = M(d.id).veto, i = curStep(v); if (i < 0) return; v.steps[i].map = d.map; autoDecider(v); render(); },
   vetoSide: d => { const s = M(d.id).veto.steps[+d.i]; s.sideTeam = d.team; s.side = d.side; render(); },
@@ -609,7 +602,7 @@ const actions = {
   dCommands: async () => { try { await api('/api/admin/discord/commands', { method: 'POST' }); dResult = 'Slash commands registered: /verify /invite /team'; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
   dInvite: async () => { try { const r = await api('/api/admin/discord/invite', { method: 'POST' }); dcfg.invite = r.invite; dResult = 'Invite created: ' + r.invite; } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
   dTeams: async () => { save(); await new Promise(r => setTimeout(r, 600)); try { const r = await api('/api/admin/discord/teams', { method: 'POST', body: JSON.stringify({ tid: cur().id }) }); dResult = r.results.map(x => `${x.team}: ${x.added} given the role${x.missing ? `, ${x.missing} not verified / not in server` : ''}`).join('\n'); } catch (e) { dResult = 'Failed: ' + e.message; } render(); },
-  demoT: () => { const t = makeDemo(); S.list.push(t); S.cur = t.id; S.tab = 'overview'; render(); toast('Demo tournament created'); },
+  demoT: () => formDialog('Demo tournament', `<label>Format <select name="fmt">${Object.entries(VT.FORMATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><p class="mut">Creates sample teams, results, a live match and stats.</p>`, d => { const t = makeDemo(d.querySelector('form').fmt.value); S.list.push(t); S.cur = t.id; S.tab = 'overview'; render(); toast('Demo tournament created'); }),
   delT: () => { if (confirm('Delete this tournament?')) { S.list = S.list.filter(t => t.id !== S.cur); S.cur = S.list[0]?.id || null; render(); } }
 };
 function addFromSignup(t, x) { if (!t.players.some(p => p.riotId.toLowerCase() === x.riotId.toLowerCase())) t.players.push({ id: uid(), riotId: x.riotId, discord: x.discord, rank: x.rank, role: x.role, agent: x.agent || '', party: x.party || '', teamName: x.teamName || '', discordId: x.discordId || '', teamId: null }); }

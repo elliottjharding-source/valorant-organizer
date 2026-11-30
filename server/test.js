@@ -152,3 +152,55 @@ test('time zone helpers handle OCE zones and daylight saving', () => {
   assert.equal(V.okTz('Bad/Zone'), 'Australia/Sydney');
   assert.ok(isNaN(V.parseTz('', 'Australia/Sydney')));
 });
+
+test('bracket engine: double elimination is correct for every size, with upsets and bracket resets', () => {
+  const ctx = { window: {} }; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, 'public/vt.js'), 'utf8'), ctx);
+  const V = ctx.window.VT; let resets = 0;
+  for (let n = 3; n <= 20; n++) for (let rep = 0; rep < 25; rep++) {
+    const t = { format: 'double', bo: 1, finalsBo: 3, teams: Array.from({ length: n }, (_, i) => ({ id: 't' + (i + 1), name: 'T' + (i + 1) })), players: [], matches: [] };
+    V.generate(t); const losses = {};
+    for (let g = 0; g < 300; g++) {
+      const m = t.matches.find(x => x.a && x.b && !x.winner && !x.bye && !x.dead); if (!m) break;
+      assert.ok((losses[m.a] || 0) < 2 && (losses[m.b] || 0) < 2, 'a team with two losses must never play again');
+      const wa = Math.random() < .5; m.sa = wa ? 13 : 7; m.sb = wa ? 7 : 13; m.winner = wa ? m.a : m.b; const lo = wa ? m.b : m.a; losses[lo] = (losses[lo] || 0) + 1; V.recompute(t);
+    }
+    const ch = V.champion(t); assert.ok(ch, `n=${n}: a champion is decided`);
+    assert.ok(t.teams.filter(x => x.id !== ch).every(x => losses[x.id] === 2), `n=${n}: everyone else lost exactly twice`);
+    assert.ok((losses[ch] || 0) <= 1, 'champion has at most one loss');
+    if (!t.matches.find(m => m.reset).skip) resets++;
+  }
+  assert.ok(resets > 0, 'the bracket-reset path was exercised');
+  for (const n of [4, 8, 16]) { const t = { format: 'double', bo: 1, finalsBo: 3, teams: Array.from({ length: n }, (_, i) => ({ id: 't' + (i + 1), name: 'T' + (i + 1) })), players: [], matches: [] }; V.generate(t);
+    let played = 0; for (let g = 0; g < 100; g++) { const m = t.matches.find(x => x.a && x.b && !x.winner && !x.bye && !x.dead); if (!m) break; m.sa = 13; m.sb = 4; m.winner = m.a; played++; V.recompute(t); }
+    assert.equal(played, 2 * n - 2, `n=${n}: 2n-2 matches when the winners-bracket champion never loses`); }
+});
+
+test('bracket engine: round robin plays every pair once and ranks by wins', () => {
+  const ctx = { window: {} }; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, 'public/vt.js'), 'utf8'), ctx);
+  const V = ctx.window.VT;
+  for (const n of [3, 4, 5, 6, 8, 9]) {
+    const t = { format: 'rr', bo: 1, finalsBo: 1, teams: Array.from({ length: n }, (_, i) => ({ id: 't' + (i + 1), name: 'T' + (i + 1) })), players: [], matches: [] }; V.generate(t);
+    assert.equal(new Set(t.matches.map(m => [m.a, m.b].sort().join())).size, n * (n - 1) / 2);
+    assert.equal(V.champion(t), null, 'no champion until every match is played');
+    t.matches.forEach(m => { const wa = +m.a.slice(1) < +m.b.slice(1); m.sa = wa ? 13 : 4; m.sb = wa ? 4 : 13; m.winner = wa ? m.a : m.b; });
+    assert.equal(V.champion(t), 't1'); assert.equal(V.standings(t)[0].w, n - 1);
+  }
+});
+
+test('bracket engine: single elimination is unchanged (byes go to top seeds) and seeding works', () => {
+  const ctx = { window: {} }; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, 'public/vt.js'), 'utf8'), ctx);
+  const V = ctx.window.VT, t = { bo: 1, finalsBo: 3, teams: Array.from({ length: 5 }, (_, i) => ({ id: 't' + (i + 1), name: 'T' + (i + 1) })), players: [], matches: [] };
+  V.generate(t);
+  assert.equal(t.matches.filter(m => m.r === 0 && m.bye).length, 3, '5 teams in an 8 bracket = 3 byes');
+  assert.equal(V.boOf(t, t.matches.find(m => m.r === 2)), 3); assert.equal(V.mname(t, t.matches.find(m => m.r === 2)), 'Final');
+  const r = { format: 'single', seeding: 'rank', bo: 1, finalsBo: 1, teams: [{ id: 'lo', name: 'Low' }, { id: 'hi', name: 'High' }], players: [{ teamId: 'lo', rank: 'Iron' }, { teamId: 'hi', rank: 'Radiant' }], matches: [] };
+  V.generate(r); assert.equal(r.teams[0].id, 'hi', 'seeding by rank puts the strongest team first');
+});
+
+test('format fields survive publishing (so the public site draws the right bracket)', async () => {
+  await publish([{ id: 't9', name: 'DE', format: 'double', teams: [team('a', 'A')], players: [], matches: [{ id: 'g1', r: 4, i: 0, br: 'G', rd: 1, name: 'Grand Final', a: 'a', b: null, dead: false, reset: false, sa: 'FF', sb: 0 }, { id: 'g2', r: 5, i: 1, br: 'G', rd: 2, name: 'Bracket Reset', reset: true, skip: true, bye: true }] }]);
+  const t = (await J('/api/state'))[1].tournaments.find(x => x.id === 't9');
+  assert.equal(t.format, 'double'); assert.equal(t.matches[0].br, 'G'); assert.equal(t.matches[0].name, 'Grand Final'); assert.equal(t.matches[0].sa, 'FF'); assert.equal(t.matches[1].reset, true); assert.equal(t.matches[1].skip, true);
+  await publish([{ id: 't9', name: 'Bad', format: 'hacked', teams: [], players: [], matches: [] }]);
+  assert.equal((await J('/api/state'))[1].tournaments[0].format, 'single', 'unknown formats fall back to single');
+});
