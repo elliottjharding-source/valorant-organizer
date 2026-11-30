@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Player card</title>
+<style>:root{--bg:#0a1118;--txt:#ece8e1;--mut:#8b97a3;--red:#ff4655}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:16px;padding:20px 16px}canvas{width:min(100%,432px);height:auto;border-radius:18px;box-shadow:0 10px 40px #000a}.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.btn{background:var(--red);color:#fff;border:0;border-radius:8px;padding:11px 18px;font-weight:800;cursor:pointer;text-decoration:none;font-size:14px}.btn.g{background:#1b2a3a}</style></head><body>
+<canvas id="c" width="1080" height="1350"></canvas>
+<div class="row"><button class="btn" id="dl">⬇ Download PNG</button><button class="btn g" id="cp">Copy link</button><a class="btn g" href="/">← Back to site</a></div>
+<script src="/vt.js"></script>
+<script>
+const Q=new URLSearchParams(location.search),$=s=>document.querySelector(s);
+const RC={Unranked:'#8b97a3',Iron:'#6b6b6b',Bronze:'#a97142',Silver:'#c0c7cf',Gold:'#e8b93a',Platinum:'#3fb6c9',Diamond:'#b77bff',Ascendant:'#2fcf8a',Immortal:'#e0405a',Radiant:'#ffe9a0'};
+const img=src=>new Promise(r=>{if(!src)return r(null);const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src});
+function fit(x,t,max,w,font,sz){let s=sz;do{x.font=font.replace('#',s);s-=2}while(x.measureText(t).width>w&&s>20);return t}
+(async()=>{
+  const D=await (await fetch('/api/state')).json(),t=D.tournaments.find(x=>x.id===Q.get('t'))||D.tournaments[0],c=$('#c'),x=c.getContext('2d');
+  const o=t&&VT.playerStats(t).find(q=>q.p.id===Q.get('p')||(q.p.riotId||'').toLowerCase()===(Q.get('p')||'').toLowerCase());
+  if(!o){x.fillStyle='#0a1118';x.fillRect(0,0,1080,1350);x.fillStyle='#fff';x.font='bold 48px sans-serif';x.fillText('Player not found',60,200);return}
+  const p=o.p,tm=(t.teams||[]).find(q=>q.id===p.teamId)||{},col=/^#[0-9a-f]{3,8}$/i.test(tm.color||'')?tm.color:'#ff4655',rc=RC[p.rank]||'#ff4655';
+  const g=x.createLinearGradient(0,0,1080,1350);g.addColorStop(0,'#101c28');g.addColorStop(1,'#060a0f');x.fillStyle=g;x.fillRect(0,0,1080,1350);
+  x.fillStyle=col;x.globalAlpha=.18;x.beginPath();x.moveTo(1080,0);x.lineTo(1080,700);x.lineTo(380,0);x.fill();x.globalAlpha=1;
+  x.fillStyle=col;x.fillRect(0,0,1080,16);x.fillStyle=rc;x.fillRect(0,1334,1080,16);
+  const lg=await img(tm.logo);if(lg){x.drawImage(lg,880,60,140,140)}
+  x.fillStyle='#8b97a3';x.font='bold 30px sans-serif';x.fillText((t.name||'').toUpperCase().slice(0,34),60,100);
+  x.fillStyle=col;x.font='bold 34px sans-serif';x.fillText((o.team||'FREE AGENT').toUpperCase().slice(0,26),60,150);
+  x.fillStyle=rc;x.globalAlpha=.9;x.beginPath();x.arc(540,470,230,0,7);x.fill();x.globalAlpha=1;x.fillStyle='#0a1118';x.beginPath();x.arc(540,470,214,0,7);x.fill();
+  x.fillStyle='#fff';x.textAlign='center';x.font='bold 260px sans-serif';x.fillText((p.riotId||'?')[0].toUpperCase(),540,565);
+  const [nm,tag]=(p.riotId||'').split('#');x.fillStyle='#fff';x.font=fit(x,nm,0,960,'900 #px sans-serif',110);x.fillText(nm.toUpperCase(),540,830);
+  x.fillStyle='#8b97a3';x.font='bold 38px sans-serif';x.fillText(tag?'#'+tag:'',540,880);
+  x.fillStyle=rc;x.font='900 44px sans-serif';x.fillText((p.rank||'Unranked').toUpperCase()+(p.role?'  ·  '+p.role.toUpperCase():''),540,950);
+  const f1=v=>isFinite(v)?(Math.round(v*100)/100).toFixed(2):'—',acs=o.acsN?Math.round(o.acsSum/o.acsN):'—',kd=o.d?o.k/o.d:o.k;
+  const tiles=[[o.matches?kd.toFixed(2):'—','K/D'],[acs,'ACS'],[o.w+'-'+o.l,'RECORD'],[o.matches,'MAPS']];
+  tiles.forEach(([v,l],i)=>{const tx=60+i*240;x.fillStyle='#ffffff10';x.fillRect(tx,1010,220,170);x.fillStyle='#fff';x.font='900 64px sans-serif';x.fillText(String(v),tx+110,1105);x.fillStyle='#8b97a3';x.font='bold 24px sans-serif';x.fillText(l,tx+110,1155)});
+  const top=Object.entries(o.agents).sort((a,b)=>b[1]-a[1])[0];x.fillStyle='#8b97a3';x.font='bold 28px sans-serif';x.fillText(top?'TOP AGENT: '+top[0].toUpperCase():(p.agent?'MAIN: '+p.agent.toUpperCase():''),540,1245);
+  x.font='bold 22px sans-serif';x.fillStyle='#8b97a366';x.fillText(location.host+'  ·  VALORANT OCE',540,1305);
+  $('#dl').onclick=()=>{const a=document.createElement('a');a.download=(nm||'player')+'-card.png';a.href=c.toDataURL('image/png');a.click()};
+  $('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);$('#cp').textContent='Copied ✓'}catch{}};
+})();
+</script></body></html>

@@ -202,7 +202,7 @@ $('#sel').onchange=e=>{cur=e.target.value;location.hash=cur;msg='';render()};
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.t;render();scrollTo({top:0,behavior:'smooth'})}};
 $('#main').onclick=e=>{const b=e.target.closest('button[data-t]');if(b){tab=b.dataset.t;render();return}
   const h=e.target.closest('[data-sort]');if(h){statSort=h.dataset.sort;render();return}
-  const r=e.target.closest('[data-pid]');if(r){const t=T(),o=VT.playerStats(t).find(x=>x.p.id===r.dataset.pid);if(o){$('#pd').innerHTML=`<div class="dh"><b>Player profile</b><button class="btn close" style="padding:4px 10px">✕</button></div><div class="db">${VT.profileHtml(t,o)}</div>`;$('#pd').showModal()}}};
+  const r=e.target.closest('[data-pid]');if(r){const t=T(),o=VT.playerStats(t).find(x=>x.p.id===r.dataset.pid);if(o){$('#pd').innerHTML=`<div class="dh"><b>Player profile</b><a class="btn" style="padding:4px 10px;margin-left:auto;margin-right:8px;text-decoration:none" target="_blank" href="/card.html?t=${encodeURIComponent(t.id)}&p=${encodeURIComponent(o.p.id)}">🪪 Player card</a><button class="btn close" style="padding:4px 10px">✕</button></div><div class="db">${VT.profileHtml(t,o)}</div>`;$('#pd').showModal()}}};
 document.addEventListener('click',async e=>{if(e.target.closest('[data-dlogout]')){await fetch('/api/discord/logout',{method:'POST'});await loadDS();render()}});
 async function loadDS(){try{DS=await (await fetch('/api/discord/status')).json()}catch{}}
 {const q=new URLSearchParams(location.search).get('discord');if(q){msg=q==='ok'?'':q;history.replaceState(null,'',location.pathname+'#signup')}}
