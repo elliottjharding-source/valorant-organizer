@@ -2,9 +2,9 @@
 
 Roles: Organizer (red, manage messages/channels) · Caster (teal) · Captain (gold) · Verified (green)
 
-📌 INFO (read-only)       #welcome-and-rules  #announcements  #how-to-join
+📌 INFO (read-only)       📜┃welcome-and-rules  📢┃announcements  🚀┃how-to-join
 🏆 TOURNAMENT (read-only) #match-links  #results
-💬 COMMUNITY              #general  #find-a-team  #support
+💬 COMMUNITY              💬┃general  🤝┃find-a-team  🆘┃support
 🔊 VOICE                  Lobby  Watch party
 🔒 STAFF (Organizer only) #staff  #disputes
 

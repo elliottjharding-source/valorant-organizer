@@ -45,7 +45,7 @@ test('build creates the layout, posts rules once and sets the bot About Me', asy
   assert.deepEqual(r.posted.sort(), ['How to join', 'Welcome']);
   assert.equal(r.botDescription, 'updated'); assert.match(appDesc, /\/verify/); assert.match(appDesc, /\/team/); assert.ok(appDesc.length <= 400);
   // STAFF category: the bot must be a MEMBER overwrite (type 1) — not a role overwrite
-  const staff = byName('🔒 STAFF'), me = staff.permission_overwrites.find(o => o.id === ME);
+  const staff = byName('━━ 🔒 STAFF ━━'), me = staff.permission_overwrites.find(o => o.id === ME);
   assert.equal(me.type, 1, 'bot overwrite on the staff category is a member overwrite'); assert.equal(staff.permission_overwrites.find(o => o.id === GUILD).type, 0);
   assert.ok(!staff.permission_overwrites.some(o => o.type === 0 && o.id === ME), 'no role overwrite for the bot id');
 });
@@ -61,22 +61,22 @@ test('plain build again is idempotent: no PATCH, no duplicate messages', async (
 test('rebuild repairs drift (names, colours, topics, parents, permissions, order), reposts missing rules, never deletes', async () => {
   // someone tampers with the server
   Object.assign(rolesByName('Verified'), { name: 'Verified', color: 0x000000 });
-  const gen = byName('general'); gen.topic = 'changed by a person'; const lobby = byName('Lobby'); lobby.parent_id = byName('🔒 STAFF').id; lobby.position = 9;
-  byName('announcements').permission_overwrites = []; byName('🔒 STAFF').permission_overwrites = [{ id: ME, type: 0, allow: '1024' }]; // the old buggy role-type overwrite
-  byName('📌 INFO').position = 4; byName('🔒 STAFF').position = 0;
-  const rulesCh = byName('welcome-and-rules'); messages[rulesCh.id] = []; // rules post deleted
+  const gen = byName('💬┃general'); gen.topic = 'changed by a person'; const lobby = byName('🎮 Lobby'); lobby.parent_id = byName('━━ 🔒 STAFF ━━').id; lobby.position = 9;
+  byName('📢┃announcements').permission_overwrites = []; byName('━━ 🔒 STAFF ━━').permission_overwrites = [{ id: ME, type: 0, allow: '1024' }]; // the old buggy role-type overwrite
+  byName('━━ 📌 INFO ━━').position = 4; byName('━━ 🔒 STAFF ━━').position = 0;
+  const rulesCh = byName('📜┃welcome-and-rules'); messages[rulesCh.id] = []; // rules post deleted
   const start = calls.length; appDesc = null;
   const [st, r] = await post('/api/admin/discord/build', { gate: true, rebuild: true });
   assert.equal(st, 200); const rc = calls.slice(start);
   assert.equal(rc.filter(c => c.m === 'DELETE').length, 0, 'rebuild never deletes anything'); assert.equal(rc.filter(c => c.m === 'POST' && /\/guilds\/555\/(roles|channels)$/.test(c.u)).length, 0, 'and creates nothing that exists');
   assert.ok(r.patched.length >= 17); assert.equal(r.reordered, true);
   assert.equal(rolesByName('Verified').color, 0x3ddc97, 'colour restored');
-  assert.equal(byName('general').topic, 'Chat.', 'topic restored');
-  assert.equal(byName('Lobby').parent_id, byName('🔊 VOICE').id, 'channel moved back under its category');
-  const ann = byName('announcements'); assert.ok(ann.permission_overwrites.some(o => o.id === GUILD && o.deny === '2048'), 'read-only overwrite restored');
-  const staff = byName('🔒 STAFF'); assert.equal(staff.permission_overwrites.find(o => o.id === ME).type, 1, 'old role-type bot overwrite replaced by a member overwrite');
-  assert.deepEqual(['📌 INFO', '🏆 TOURNAMENT', '💬 COMMUNITY', '🔊 VOICE', '🔒 STAFF'].map(n => byName(n).position), [0, 1, 2, 3, 4], 'categories reordered');
-  assert.deepEqual(['welcome-and-rules', 'announcements', 'how-to-join'].map(n => byName(n).position), [0, 1, 2]);
+  assert.equal(byName('💬┃general').topic, '💬 General chat: banter, clips and GG.', 'topic restored');
+  assert.equal(byName('🎮 Lobby').parent_id, byName('━━ 🔊 VOICE ━━').id, 'channel moved back under its category');
+  const ann = byName('📢┃announcements'); assert.ok(ann.permission_overwrites.some(o => o.id === GUILD && o.deny === '2048'), 'read-only overwrite restored');
+  const staff = byName('━━ 🔒 STAFF ━━'); assert.equal(staff.permission_overwrites.find(o => o.id === ME).type, 1, 'old role-type bot overwrite replaced by a member overwrite');
+  assert.deepEqual(['━━ 📌 INFO ━━', '━━ 🏆 TOURNAMENT ━━', '━━ 💬 COMMUNITY ━━', '━━ 🔊 VOICE ━━', '━━ 🔒 STAFF ━━'].map(n => byName(n).position), [0, 1, 2, 3, 4], 'categories reordered');
+  assert.deepEqual(['📜┃welcome-and-rules', '📢┃announcements', '🚀┃how-to-join'].map(n => byName(n).position), [0, 1, 2]);
   assert.deepEqual(r.posted, ['Welcome'], 'only the missing rules post is reposted'); assert.equal(messages[rulesCh.id].length, 1);
   assert.equal(r.botDescription, 'updated'); assert.ok(appDesc);
   // and a second rebuild changes nothing visible / posts nothing
@@ -85,7 +85,7 @@ test('rebuild repairs drift (names, colours, topics, parents, permissions, order
 
 test('rebuild without the gate un-gates the community channels', async () => {
   await post('/api/admin/discord/build', { gate: false, rebuild: true });
-  assert.deepEqual(byName('💬 COMMUNITY').permission_overwrites, [], 'no gate = open to everyone');
+  assert.deepEqual(byName('━━ 💬 COMMUNITY ━━').permission_overwrites, [], 'no gate = open to everyone');
 });
 
 test('a failing bot-description call is reported but does not fail the build', async () => {

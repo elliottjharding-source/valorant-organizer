@@ -45,7 +45,7 @@ let t1;
 test('submitting the modal creates a private channel with the right permissions and a ticket message', async () => {
   const [, r] = await send(modal('u1', 'Ann Lee', 'Teammate no-show', 'He never joined'));
   assert.equal(r.type, 4); assert.equal(r.data.flags, 64); assert.match(r.data.content, /<#\d+>/);
-  const cat = chans.find(c => c.type === 4); assert.ok(cat, 'tickets category created'); assert.equal(cat.name, '🎫 TICKETS');
+  const cat = chans.find(c => c.type === 4); assert.ok(cat, 'tickets category created'); assert.equal(cat.name, '━━ 🎫 TICKETS ━━');
   t1 = chans.find(c => c.type === 0); assert.match(t1.name, /^ticket-0001-ann-lee$/); assert.equal(t1.parent_id, cat.id);
   const ow = t1.permission_overwrites; assert.equal(ow.find(o => o.id === GUILD).deny, '1024', '@everyone cannot see it');
   assert.equal(ow.find(o => o.id === 'u1').type, 1); assert.ok(ow.find(o => o.id === STAFF), 'organiser role can see it'); assert.equal(ow.find(o => o.id === ME).type, 1);
