@@ -68,3 +68,13 @@ All server state lives in `DATA_DIR` (tournaments, signups, Discord links, daily
 - **Render free plan: no persistent disk** — everything in `DATA_DIR` is wiped on every deploy and whenever the free instance spins down/restarts. Your organizer data is mirrored in the organizer's browser and restored on the next login, but **signups are not**.
 - **Fix (already applied in `render.yaml`):** the service uses the `starter` plan with a 1 GB Disk mounted at `/data` and `DATA_DIR=/data`. After syncing the Blueprint, the organizer panel's temporary-storage warning disappears. Or self-host with the Docker package (`deploy/`), where `./data` is a volume.
 - **Saving:** the organizer panel writes to the server only when something changed, one request at a time, retries with backoff, shows ✓ Saved in the corner, and never writes if its first read of the server failed.
+
+## Player pages, check-in, waitlist and more
+- **Personal page** (`/me.html?k=…`): every signup gets a private link (shown after signing up, remembered on that device as **My page**). It shows status (pending / waitlist / confirmed), a **Check me in** button while check-in is open, the player's team and roster, and their matches with times, veto link and calendar files.
+- **Check-in:** set a window in Settings → *Check-in & waitlist*. Autopilot (tick *Run check-in*) removes players who didn't check in when it closes and promotes checked-in waitlisted players into the freed spots.
+- **Waitlist:** when signups are full, extra players are added to a waitlist (up to 20 extra) instead of being turned away; they're only promoted if they check in. Switch it off in Settings.
+- **Info tab:** rules, prizes, sponsors and news posts (posting news also announces it in Discord when connected). The latest news shows in the hero and the overlay ticker.
+- **Team logos:** upload an image per team in the Teams tab (resized to 192 px and served from `/api/logo/…`), or paste a URL.
+- **CSV:** export players and results; import players from a CSV (Riot ID, Discord, Rank, Role, Party).
+- **Awards:** top fragger, highest ACS, best K/D, most assists, most wins (from entered match stats) on the Players tab and in the organizer panel.
+- **Link previews:** the public link shows the tournament name and description when shared in Discord and other apps.

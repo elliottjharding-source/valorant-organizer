@@ -204,5 +204,18 @@
     lines.push('• Both captains report the score after the match.');
     return lines.join('\n');
   }
-  g.VT = { autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
+  // Tournament awards from the stats organisers entered (only players with at least one recorded map)
+  function awards(t) {
+    const ps = playerStats(t).filter(o => o.matches > 0); if (!ps.length) return [];
+    const best = (list, f) => list.reduce((b, o) => (b === null || f(o) > f(b) ? o : b), null);
+    const out = [], add = (icon, title, o, val, sub) => { if (o) out.push({ icon, title, player: o.p.riotId, team: o.team, value: val, sub: sub || '' }); };
+    const k = best(ps, o => o.k); add('🎯', 'Top fragger', k, k && k.k, 'kills');
+    const acs = best(ps.filter(o => o.acs != null), o => o.acs); add('⚡', 'Highest average ACS', acs, acs && Math.round(acs.acs), 'ACS');
+    const kd = best(ps.filter(o => o.matches >= 2 || ps.length < 4), o => o.kd); add('☠', 'Best K/D', kd, kd && f1(kd.kd), 'K/D');
+    const as = best(ps, o => o.a); add('🤝', 'Most assists', as, as && as.a, 'assists');
+    const win = best(ps.filter(o => o.w + o.l > 0), o => o.w * 100 + o.k / 100); add('🏆', 'Most wins', win, win && win.w, 'wins');
+    const ag = best(ps, o => Object.keys(o.agents).length); if (ag && Object.keys(ag.agents).length > 1) add('🎭', 'Most versatile', ag, Object.keys(ag.agents).length, 'agents played');
+    return out;
+  }
+  g.VT = { awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
 })(window);

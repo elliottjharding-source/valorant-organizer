@@ -33,6 +33,9 @@ main{flex:1;width:100%;max-width:1320px;margin:auto;padding:24px 20px 40px}
 .meta{display:flex;flex-wrap:wrap;gap:8px 22px;color:var(--mut);font-weight:600}.meta b{color:var(--txt)}
 .hero .cta{display:flex;gap:10px;margin-top:22px;flex-wrap:wrap}
 .cd{display:flex;gap:10px;margin-top:22px}.cd div{background:#0a1118aa;border:1px solid var(--line);border-radius:10px;padding:8px 14px;text-align:center;min-width:70px}.cd b{display:block;font-size:26px;font-variant-numeric:tabular-nums}.cd span{font-size:10px;letter-spacing:2px;color:var(--mut);text-transform:uppercase}
+.news1{margin-top:14px;padding:10px 14px;border-radius:10px;background:#0a1118aa;border:1px solid var(--line);cursor:pointer;max-width:760px}.news1:hover{border-color:var(--red)}
+.sponsors{display:flex;flex-wrap:wrap;gap:12px}.sponsors a,.sponsors span{display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;color:var(--txt);text-decoration:none;font-weight:700}.sponsors img{height:28px;max-width:90px;object-fit:contain}
+.awards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:18px}.aw{background:var(--panel);border:1px solid var(--line);border-top:3px solid #ffd75a;border-radius:12px;padding:12px 16px}.aw b{display:block;font-size:24px}.aw span{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--mut)}.aw small{display:block;color:var(--mut)}
 .strip{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px}
 .kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px}.kpi b{font-size:28px;display:block;line-height:1.1}.kpi span{font-size:11px;letter-spacing:1.5px;color:var(--mut);text-transform:uppercase;font-weight:700}
 /* cards */
@@ -107,6 +110,7 @@ const tn=(t,id)=>t.teams.find(x=>x.id===id);
 const rn=(t,m)=>VT.mname(t,m);
 const lab=(t,m,s)=>VT.slot(t,m,s);
 const bo=(t,m)=>VT.boOf(t,m);
+const myTok=t=>{try{return (JSON.parse(localStorage.getItem('oce-me')||'{}'))[t.id]||''}catch{return ''}};
 const TZ=t=>VT.okTz((t&&t.tz)||VT.DEF_TZ),when=(s,t)=>VT.when(s,TZ(t)),tms=(s,t)=>VT.parseTz(s,TZ(t));
 const colr=(t,id,i)=>{const c=(tn(t,id)||{}).color;return /^#[0-9a-f]{6}$/i.test(c||'')?c:(i%2?'#ff4655':'#4aa8ff')};
 const tidx=(t,id)=>t.teams.findIndex(x=>x.id===id);
@@ -144,7 +148,12 @@ const tabs={
  teams(t){const un=t.players.filter(p=>!p.teamId),findBox=`<form id="fm" class="card" style="margin-bottom:18px"><h2>Find my team</h2><div class="find"><input id="fq" placeholder="Your Riot ID (Name#TAG)" value="${esc(FQ)}"><button class="btn red">Find me</button></div></form>${findMe(t)}`,avg=ps=>ps.length?VT.RANKS[Math.round(ps.reduce((a,p)=>a+Math.max(0,VT.RANKS.indexOf(p.rank)),0)/ps.length)]:'—';
   return `${findBox}${t.teams.length?`<div class="teamgrid">${t.teams.map((x,i)=>{const ps=t.players.filter(p=>p.teamId===x.id);return `<div class="tc" style="--c:${colr(t,x.id,i)}"><div class="th">${logo(t,x.id,46)}<div><h3>${esc(x.name)}</h3><small>${ps.length} players · avg ${avg(ps)}</small></div></div>${ps.map(p=>`<div class="pr"><span class="n">${esc(p.riotId)}</span>${VT.rolePill(p.role)} ${VT.rankPill(p.rank)}</div>`).join('')||'<div class="pr mut">No players listed</div>'}</div>`}).join('')}</div>`:'<div class="card empty">Teams will appear here once they are formed.</div>'}
   ${un.length?`<div class="card" style="margin-top:18px"><h2>Signed up, waiting for a team (${un.length})</h2><div class="chips">${un.map(p=>`<span class="chip">${esc(p.riotId)} ${VT.rankPill(p.rank)}${p.party?` <span class="pill">${esc(p.party)}</span>`:''}</span>`).join('')}</div></div>`:''}`},
- players(t){return `<div class="card"><h2>Leaderboard</h2>${VT.statsTable(t,{sort:statSort,attr:o=>`data-pid="${o.p.id}"`,sortAttr:k=>`data-sort="${k}"`})}<p class="mut" style="margin-bottom:0">Click a column to sort · click a player for their profile.</p></div>`},
+ players(t){const aw=VT.awards(t);return `${aw.length?`<div class="awards">${aw.map(a=>`<div class="aw"><b>${a.icon} ${esc(a.value)}</b><span>${esc(a.title)}</span><small>${esc(a.player)}${a.team?' · '+esc(a.team):''}</small></div>`).join('')}</div>`:''}<div class="card"><h2>Leaderboard</h2>${VT.statsTable(t,{sort:statSort,attr:o=>`data-pid="${o.p.id}"`,sortAttr:k=>`data-sort="${k}"`})}<p class="mut" style="margin-bottom:0">Click a column to sort · click a player for their profile.</p></div>`},
+ info(t){const nl=t=>esc(t).replace(/\n/g,'<br>');
+  return `${(t.news||[]).length?`<div class="card"><h2>News</h2>${t.news.map(n=>`<div class="pr" style="display:block;padding:10px 0"><b>${esc(n.title)}</b> <span class="mut">· ${esc(new Date(n.at).toLocaleDateString('en-AU',{day:'numeric',month:'short'}))}</span><div class="mut">${nl(n.body)}</div></div>`).join('')}</div>`:''}
+  ${t.rules?`<div class="card"><h2>Rules</h2><div>${nl(t.rules)}</div></div>`:''}${t.prizes?`<div class="card"><h2>Prizes</h2><div>${nl(t.prizes)}</div></div>`:''}
+  ${(t.sponsors||[]).length?`<div class="card"><h2>Sponsors</h2><div class="sponsors">${t.sponsors.map(x=>{const inner=`${x.logo?`<img src="${esc(x.logo)}" alt="">`:''}${esc(x.name)}`;return x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener sponsored">${inner}</a>`:`<span>${inner}</span>`}).join('')}</div></div>`:''}
+  ${!(t.news||[]).length&&!t.rules&&!t.prizes&&!(t.sponsors||[]).length?'<div class="card empty">The organisers haven\'t added rules or prizes yet.</div>':''}`},
  maps(t){return `<div class="card"><h2>Map pool</h2>${VT.mapCards(t,{})}</div>`},
  signup(t){const taken=t.players.length+(D.signupCounts[t.id]||0),max=t.maxPlayers||50;
   if(!t.signupsOpen)return '<div class="card empty">Signups are closed.</div>';
@@ -166,7 +175,7 @@ const tabs={
 };
 function render(){const t=T();$('#sel').innerHTML=D.tournaments.map(x=>`<option value="${esc(x.id)}" ${x.id===cur?'selected':''}>${esc(x.name)}</option>`).join('');$('#sel').style.display=D.tournaments.length>1?'':'none';
   if(!t){$('#nav').innerHTML='';$('#main').innerHTML='<div class="card empty"><h2>No tournaments yet</h2>Check back soon.</div>';return}
-  $('#nav').innerHTML=[['bracket','Bracket'],['matches','Matches'],['teams','Teams'],['players','Players'],['maps','Maps'],['signup','Sign up']].map(([k,n])=>`<button data-t="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');
+  $('#nav').innerHTML=[['bracket','Bracket'],['matches','Matches'],['teams','Teams'],['players','Players'],['maps','Maps'],['info','Info'],['signup','Sign up']].map(([k,n])=>`<button data-t="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');
   const focus=document.activeElement&&document.activeElement.form&&document.activeElement.form.id==='su';
   if(focus&&tab==='signup')return;
   const live=t.matches.filter(m=>m.live),fin=t.matches.length&&VT.champion(t),
@@ -174,8 +183,9 @@ function render(){const t=T();$('#sel').innerHTML=D.tournaments.map(x=>`<option 
   const played=t.matches.filter(m=>m.winner&&!m.bye).length,total=t.matches.filter(m=>!m.bye).length,future=t.startDate&&tms(t.startDate,t)>Date.now();
   $('#main').innerHTML=`<section class="hero"><span class="status ${st[1]}">${st[0]}</span><h1>${esc(t.name)}</h1>
     <div class="meta">${t.startDate?`<span>📅 <b>${esc(when(t.startDate,t))}</b></span>`:''}<span>Format <b>BO${t.bo}</b> · Final <b>BO${t.finalsBo}</b></span><span>${esc(VT.FORMATS[VT.fmtOf(t)])}</span></div>
+    ${(t.news||[]).length?`<div class="news1" data-t="info">📣 <b>${esc(t.news[0].title)}</b>${t.news[0].body?` — ${esc(t.news[0].body.slice(0,140))}`:''}</div>`:''}
     ${future?'<div class="cd" id="cd"></div>':''}
-    <div class="cta">${t.signupsOpen&&tab!=='signup'?'<button class="btn red" data-t="signup">Sign up now →</button>':''}<button class="btn" data-t="bracket">View bracket</button>${DS.invite?`<a class="btn dbtn" style="width:auto" href="${esc(DS.invite)}" target="_blank" rel="noopener">Join Discord</a>`:''}</div></section>
+    <div class="cta">${myTok(t)?`<a class="btn" style="border-color:var(--grn);color:var(--grn)" href="/me.html?k=${encodeURIComponent(myTok(t))}">👤 My page</a>`:''}${t.signupsOpen&&tab!=='signup'?'<button class="btn red" data-t="signup">Sign up now →</button>':''}<button class="btn" data-t="bracket">View bracket</button>${DS.invite?`<a class="btn dbtn" style="width:auto" href="${esc(DS.invite)}" target="_blank" rel="noopener">Join Discord</a>`:''}</div></section>
    <div class="strip"><div class="kpi"><b>${t.players.length}</b><span>Players</span></div><div class="kpi"><b>${t.teams.length}</b><span>Teams</span></div><div class="kpi"><b>${played}<span class="mut" style="font-size:16px">/${total||0}</span></b><span>Matches played</span></div><div class="kpi"><b>${live.length}</b><span>Live now</span></div></div>
    ${live.map(m=>{const c=m.cur||{},rd=c.ra!==''&&c.ra!=null;return `<div class="live" style="--a:${colr(t,m.a,0)};--b:${colr(t,m.b,1)}"><div class="livehd"><span class="dot"></span> Live now · ${rn(t,m)} · BO${bo(t,m)}</div><div class="lrow"><div class="lt">${logo(t,m.a,44)}${esc(lab(t,m,'a'))}</div><div class="lsc"><div class="s">${esc(rd?c.ra:m.sa)}<i>:</i>${esc(rd?c.rb:m.sb)}</div><div class="m">${c.map?esc(c.map)+' · ':''}Series ${esc(m.sa||0)}–${esc(m.sb||0)}</div></div><div class="lt r">${esc(lab(t,m,'b'))}${logo(t,m.b,44)}</div></div></div>`}).join('')}
    ${tabs[tab](t)}
@@ -193,7 +203,11 @@ $('#pd').onclick=e=>{if(e.target.closest('.close')||e.target===$('#pd'))$('#pd')
 document.addEventListener('submit',e=>{if(e.target.id==='fm'){e.preventDefault();FQ=$('#fq').value;render();return}});
 document.addEventListener('submit',async e=>{if(e.target.id!=='su')return;e.preventDefault();const f=e.target,b={tid:cur};new FormData(f).forEach((v,k)=>b[k]=v);
   const r=await fetch('/api/signups',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
-  const j=await r.json();msg=r.ok?'✓ You are signed up! The organiser will place you on a team.':(j.error||'Error');await load();$('#smsg')&&($('#smsg').className=r.ok?'ok':'err',$('#smsg').textContent=msg);if(r.ok)f.reset()});
+  const j=await r.json();
+  if(r.ok&&j.me){try{const m=JSON.parse(localStorage.getItem('oce-me')||'{}');m[cur]=j.me;localStorage.setItem('oce-me',JSON.stringify(m))}catch{}}
+  msg=r.ok?(j.waitlist?`✓ You're on the waitlist (#${j.position}). Check in when it opens to stay in line.`:'✓ You are signed up! The organiser will place you on a team.'):(j.error||'Error');
+  await load();const sm=$('#smsg');if(sm){sm.className=r.ok?'ok':'err';sm.textContent=msg;if(r.ok&&j.me){sm.insertAdjacentHTML('afterend',`<div class="mine"><h3>Your private page</h3>Bookmark it: <a href="/me.html?k=${encodeURIComponent(j.me)}" style="color:var(--grn);font-weight:800">open my page →</a><p class="mut" style="margin:6px 0 0">Check in, see your team and your matches. Keep this link private.</p></div>`)}}
+  if(r.ok)f.reset()});
 loadDS().then(load);VT.loadMapArt().then(render);
 const es=new EventSource('/api/events');es.addEventListener('update',load);setInterval(load,60000);
 </script></body></html>

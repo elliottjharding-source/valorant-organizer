@@ -181,7 +181,7 @@ async function go(){ try{
   const fn=S[sc]||S.starting; stage.innerHTML=fn(t,m)||'';
   const full=/class="full/.test(stage.innerHTML), over=!full&&['live','veto','stats','player'].includes(sc);
   tag.textContent=t.name; tag.classList.toggle('hide',!(mode==='program'||mode==='auto')||sc==='live'&&false||full);
-  tick.innerHTML=t.ticker?`<span>${E(t.ticker)}</span>`:''; tick.classList.toggle('hide',!t.ticker||!(mode==='program'||mode==='auto'));
+  const tk=t.ticker||(t.news||[]).slice(0,3).map(n=>n.title).join('  ·  ');tick.innerHTML=tk?`<span>${E(tk)}</span>`:''; tick.classList.toggle('hide',!tk||!(mode==='program'||mode==='auto'));
   cast.innerHTML=t.casters?`<b>Casters</b>${E(t.casters)}`:''; cast.classList.toggle('hide',!t.casters||!(mode==='program'||mode==='auto')||!(full||over));
   clearInterval(cdT); const cd=document.getElementById('cd');
   if(cd){const target=tms(t.startDate,t)||tms((nextM(t)||{}).time,t)||0,two=n=>String(n).padStart(2,'0');const tick2=()=>{const s=Math.max(0,Math.floor((target-Date.now())/1000)),h=document.getElementById('cdh'),mi=document.getElementById('cdm'),se=document.getElementById('cds');if(!h)return;h.textContent=target?two(Math.floor(s/3600)):'--';mi.textContent=target?two(Math.floor(s/60)%60):'--';se.textContent=target?two(s%60):'--'};tick2();cdT=setInterval(tick2,1000)}
