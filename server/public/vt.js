@@ -3,7 +3,7 @@
   const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const RANKS = ['Unranked', 'Iron', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Ascendant', 'Immortal', 'Radiant'];
   const ROLES = ['Flex', 'Duelist', 'Initiator', 'Controller', 'Sentinel'];
-  const AGENTS = ['Astra', 'Breach', 'Brimstone', 'Chamber', 'Clove', 'Cypher', 'Deadlock', 'Fade', 'Gekko', 'Harbor', 'Iso', 'Jett', 'KAY/O', 'Killjoy', 'Neon', 'Omen', 'Phoenix', 'Raze', 'Reyna', 'Sage', 'Skye', 'Sova', 'Tejo', 'Veto', 'Viper', 'Vyse', 'Waylay', 'Yoru'];
+  const AGENTS = ['Astra', 'Breach', 'Brimstone', 'Chamber', 'Clove', 'Cypher', 'Deadlock', 'Fade', 'Gekko', 'Harbor', 'Hush', 'Iso', 'Jett', 'KAY/O', 'Killjoy', 'Miks', 'Neon', 'Omen', 'Phoenix', 'Raze', 'Reyna', 'Sage', 'Skye', 'Sova', 'Tejo', 'Veto', 'Viper', 'Vyse', 'Waylay', 'Yoru'];
   const MAPS = {
     Abyss: { s: 2, c: ['#2b3a8f', '#06070f'] }, Ascent: { s: 2, c: ['#3d7ab8', '#c98a3a'] }, Bind: { s: 2, c: ['#d9822b', '#3a1f10'] }, Breeze: { s: 2, c: ['#14a39b', '#1d5a6a'] },
     Corrode: { s: 2, c: ['#8a4b2a', '#233a2e'] }, Fracture: { s: 2, c: ['#3a8a4a', '#4a3320'] }, Haven: { s: 3, c: ['#2fa86a', '#0f2f33'] }, Icebox: { s: 2, c: ['#3a9ac8', '#1b3a52'] },
@@ -259,6 +259,11 @@
     const ag = best(ps, o => Object.keys(o.agents).length); if (ag && Object.keys(ag.agents).length > 1) add('🎭', 'Most versatile', ag, Object.keys(ag.agents).length, 'agents played');
     return out;
   }
+  // agent portraits ship with the site (public/agents/<name>.png)
+  const agentSlug = n => String(n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const AGENT_OK = new Set(AGENTS.map(agentSlug));
+  const agentImg = n => (AGENT_OK.has(agentSlug(n)) ? `/agents/${agentSlug(n)}.png` : '');
+  const agentIcon = (n, s = 32, extra = '') => { const u = agentImg(n); return u ? `<img class="agi" src="${u}" alt="${E(n)}" title="${E(n)}" width="${s}" height="${s}" style="width:${s}px;height:${s}px;border-radius:6px;object-fit:cover;vertical-align:middle;background:#0a141d;${extra}">` : ''; };
   const GUNS = { Sidearm: ['Classic', 'Shorty', 'Frenzy', 'Ghost', 'Sheriff'], SMG: ['Stinger', 'Spectre'], Shotgun: ['Bucky', 'Judge'], Rifle: ['Bulldog', 'Guardian', 'Phantom', 'Vandal'], Sniper: ['Marshal', 'Outlaw', 'Operator'], 'Machine gun': ['Ares', 'Odin'], Melee: ['Knife'] };
   const GUN_LIST = Object.values(GUNS).flat(), ARMOR = ['Light shield', 'Heavy shield'];
   // what a team needs to take the map (first to 13, win by 2 from 12-12) and the series
@@ -268,5 +273,5 @@
     const per = (x, y) => ({ rounds: n(x, y), point: !ot && x === 12 && y < 12 || ot && x - y === 1 });
     return { started, ot, a: per(A, B), b: per(B, A), mapsA: need - (+sa || 0), mapsB: need - (+sb || 0), need };
   }
-  g.VT = { mapArt: () => ART, swissTotal, hasTable, GUNS, GUN_LIST, ARMOR, winCond, trackerUrl, trackerLink, awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
+  g.VT = { agentImg, agentIcon, mapArt: () => ART, swissTotal, hasTable, GUNS, GUN_LIST, ARMOR, winCond, trackerUrl, trackerLink, awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
 })(window);

@@ -425,3 +425,9 @@ test('graphics API: public JSON with absolute asset URLs, map art always availab
 test('CSP lets the hosted admin page reach OBS WebSocket on the streaming PC', async () => {
   const r = await fetch(B + '/admin/'); assert.match(r.headers.get('content-security-policy'), /connect-src 'self' ws:;/);
 });
+
+test('agent portraits ship with the site and map every agent name', async () => {
+  const src = fs.readFileSync(path.join(__dirname, 'public/vt.js'), 'utf8'), ctx = { window: {} }; vm.createContext(ctx); vm.runInContext(src, ctx); const VT = ctx.window.VT;
+  assert.equal(VT.agentImg('KAY/O'), '/agents/kayo.png'); assert.equal(VT.agentImg('Nobody'), ''); assert.match(VT.agentIcon('Jett', 30), /<img[^>]+src="\/agents\/jett\.png"/); assert.equal(VT.agentIcon('<script>'), '');
+  for (const a of VT.AGENTS) { const r = await fetch(B + VT.agentImg(a)); assert.equal(r.status, 200, a); assert.equal(r.headers.get('content-type'), 'image/png'); }
+});
