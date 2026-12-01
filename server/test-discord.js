@@ -27,6 +27,7 @@ before(async () => {
     if ((x = u.match(/^\/channels\/(\d+)$/)) && m === 'PATCH') { Object.assign(chans.find(c => c.id === x[1]), body); return j(200, {}); }
     if ((x = u.match(/^\/channels\/(\d+)\/messages(\?.*)?$/)) && m === 'GET') return j(200, messages[x[1]] || []);
     if ((x = u.match(/^\/channels\/(\d+)\/messages$/)) && m === 'POST') { (messages[x[1]] = messages[x[1]] || []).push({ id: String(nid++), author: { id: ME }, content: body.content, embeds: body.embeds }); return j(200, {}); }
+    if (u.match(/^\/channels\/\d+\/pins\/\d+$/) && m === 'PUT') return j(204, {});
     if ((x = u.match(/^\/channels\/(\d+)$/)) && m === 'DELETE') { const i = chans.findIndex(c => c.id === x[1]); if (i >= 0) chans.splice(i, 1); return j(200, {}); }
     if (u === '/applications/@me' && m === 'PATCH') { if (failApp) return j(403, { message: 'Missing Access' }); appDesc = body.description; return j(200, {}); }
     if (u === `/guilds/${GUILD}/templates` && m === 'POST') { tpl = { code: 'TPL1' }; return j(200, tpl); }
@@ -43,7 +44,8 @@ const byName = n => chans.find(c => c.name === n), rolesByName = n => roles.find
 test('build creates the layout, posts rules once and sets the bot About Me', async () => {
   const [st, r] = await post('/api/admin/discord/build', { gate: true });
   assert.equal(st, 200); assert.ok(r.made.length >= 17); assert.equal(r.patched.length, 0);
-  assert.deepEqual(r.posted.sort(), ['How to join', 'Welcome']);
+  assert.deepEqual(r.posted.sort(), ['How to join', 'Welcome']); assert.deepEqual([...r.guides].sort(), ['announcements', 'disputes', 'find-a-team', 'general', 'match-links', 'results', 'staff-chat', 'support'], 'a what-to-do card in every text channel');
+  const sup = byName('🆘・ꜱᴜᴘᴘᴏʀᴛ'), gm = messages[sup.id].find(m => (m.embeds || []).some(e => e.footer && e.footer.text === 'Channel guide')); assert.match(gm.embeds[0].description, /What to do/);
   assert.equal(r.botDescription, 'updated'); assert.match(appDesc, /\/verify/); assert.match(appDesc, /\/team/); assert.ok(appDesc.length <= 400);
   // STAFF category: the bot must be a MEMBER overwrite (type 1) — not a role overwrite
   const staff = byName('▬▬ 🔒 ꜱᴛᴀꜰꜰ ▬▬'), me = staff.permission_overwrites.find(o => o.id === ME);
@@ -54,7 +56,7 @@ test('build creates the layout, posts rules once and sets the bot About Me', asy
 test('plain build again is idempotent: no PATCH, no duplicate messages', async () => {
   const before = calls.length, nmsg = Object.values(messages).flat().length;
   const [, r] = await post('/api/admin/discord/build', { gate: true });
-  assert.equal(r.made.length, 0); assert.equal(r.patched.length, 0); assert.equal(r.posted.length, 0);
+  assert.equal(r.made.length, 0); assert.equal(r.patched.length, 0); assert.equal(r.posted.length, 0); assert.equal(r.guides.length, 0, 'guide cards are never posted twice');
   assert.ok(!calls.slice(before).some(c => c.m === 'PATCH' && c.u !== '/applications/@me'), 'build never patches existing things');
   assert.equal(Object.values(messages).flat().length, nmsg);
 });

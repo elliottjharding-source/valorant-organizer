@@ -16,6 +16,18 @@ const CH_TYPE = { lobby: 2, watch: 2 };
 // every bot message is a styled embed ("box"): box(text, { title, color, fields, footer })
 const BRAND = 0xff4655;
 const box = (desc, o = {}) => { const e = { description: String(desc == null ? '' : desc).slice(0, 4000), color: o.color == null ? BRAND : o.color }; if (o.title) e.title = String(o.title).slice(0, 250); if (o.fields) e.fields = o.fields; if (o.footer) e.footer = { text: String(o.footer).slice(0, 200) }; if (o.thumbnail) e.thumbnail = { url: o.thumbnail }; if (o.url) e.url = o.url; return e; };
+// a "what to do here" card pinned in every channel
+const GUIDE_FOOT = 'Channel guide';
+const GUIDES = {
+  announcements: { title: '📢 Announcements: what to do', text: 'Official news lands here **automatically**: brackets, match times, results and reminders.\n\n**What to do**\n▫️ Turn on notifications for this channel so you never miss a match.\n▫️ Type `/schedule` anywhere to see upcoming matches.\n▫️ This channel is read-only. Chat in the community channels.' },
+  'match-links': { title: '🔗 Match links: what to do', text: 'The **live board** below updates by itself, and veto links and party codes are posted here.\n\n**What to do**\n▫️ **Captains:** open the private veto link the bot DMs you, ban/pick maps, then share the party code.\n▫️ **Players:** type `/team` to see your next match and party code.\n▫️ **Viewers:** use the Watch links to tune in.', buttons: s => [['Open the site', s + '/']] },
+  results: { title: '🏁 Results: what to do', text: 'Every finished match is posted here **automatically** with the score, MVP and a recap image.\n\n**What to do**\n▫️ Type `/results` or `/standings` for the latest.\n▫️ Think a score is wrong? Open a ticket in the support channel with the match name.\n▫️ Captains: both of you report the score on your veto page. When they match, it posts here.' },
+  general: { title: '💬 General: what to do', text: 'Hang out, talk Valorant and share clips.\n\n**What to do**\n▫️ Be respectful, no harassment or cheating talk.\n▫️ Not verified yet? Type `/verify`.\n▫️ Need teammates? Head to the find-a-team channel.' },
+  'find-a-team': { title: '🤝 Find a team: what to do', text: 'Solo, duo, trio or a full stack: everyone can play. The organisers place players on teams.\n\n**What to do**\n▫️ Post your **Riot ID, rank, role** and when you can play.\n▫️ **Sign up on the site**, because posting here alone does not register you.\n▫️ Playing with friends? Use the same *party name* when you sign up.', buttons: s => [['Sign up', s + '/#signup']] },
+  support: { title: '🆘 Support: what to do', text: 'Questions for the organisers.\n\n**What to do**\n▫️ Click **Open a ticket** below (or type `/ticket`) for anything private: no-shows, rank disputes, scheduling, reports.\n▫️ Include your Riot ID and the match name.\n▫️ General questions? Ask here and anyone can help.', ticket: true },
+  'staff-chat': { title: '🔒 Staff chat: what to do', text: 'Organisers only.\n\n**What to do**\n▫️ Coordinate matches, casters and the stream.\n▫️ Claim tickets from the tickets category, and close them when solved (the transcript is saved).\n▫️ The admin panel is where results, vetoes and the overlay are controlled.' },
+  disputes: { title: '⚖️ Disputes: what to do', text: 'Score disputes and escalations.\n\n**What to do**\n▫️ When captains report different scores, check both in the admin panel (Autopilot tab) and ask for screenshots.\n▫️ Decide, enter the final result, then clear the reports.\n▫️ Tell both captains the outcome.' },
+};
 const CAT = (emoji, label) => `▬▬ ${emoji} ${SC(label)} ▬▬`;
 const E = process.env;
 const API = process.env.DISCORD_API_BASE || 'https://discord.com/api/v10';
@@ -130,7 +142,7 @@ function createDiscord({ dataDir, adminFile, secret, vetoEntry, VT, getDb, getMa
     if (t.list.length > 500) t.list = t.list.filter((x, k) => x.status === 'open' || k >= t.list.length - 400);
     save();
     try { await bot('POST', `/channels/${ch.id}/messages`, { content: `<@${uid}>${o ? ` <@&${o}>` : ''}`, allowed_mentions: { users: [uid], roles: o ? [o] : [] },
-      embeds: [{ title: `Ticket #${n} — ${subject}`.slice(0, 250), description: details || '*No extra details.*', color: 0xff4655, footer: { text: 'Organisers will reply here. Use the buttons below to claim or close.' } }], components: TBTN }); } catch {}
+      embeds: [{ title: `Ticket #${n} — ${subject}`.slice(0, 250), description: details || '*No extra details.*', color: 0xff4655, fields: [{ name: 'What to do', value: '▫️ Describe the problem and add screenshots.\n▫️ Include your Riot ID and the match name.\n▫️ An organiser will reply here. Use **Close ticket** when it is solved.' }], footer: { text: 'Organisers will reply here. Use the buttons below to claim or close.' } }], components: TBTN }); } catch {}
     return `Your ticket is open: <#${ch.id}>`;
   }
   async function closeTicket(tk, by) {
@@ -283,7 +295,7 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
     }
     st.builtAt = Date.now(); save();
     // rules + how-to: post if the bot's message isn't there (never duplicates, never deletes)
-    const posted = [];
+    const posted = [], guides = [];
     const ensureMsg = async (ch, marker, payload) => {
       let have = true;
       try { const msgs = await bot('GET', `/channels/${ch}/messages?limit=50`); have = (msgs || []).some(m => m.author && m.author.id === me && (String(m.content || '').startsWith(marker) || (m.embeds || []).some(e => e.title && ('# ' + e.title).startsWith(marker)))); }
@@ -293,11 +305,19 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
     const verifyUrl = site + '/auth/discord';
     await ensureMsg(rules, '# Welcome', { embeds: [box('**Rules**\n▫️ Be respectful: no harassment, hate or cheating.\n▫️ Use your real Riot ID on signups.\n▫️ Captains: report scores honestly; both captains must agree.\n▫️ Organisers have the final say on disputes.\n▫️ Have fun, GG.', { title: 'Welcome 👋', footer: 'OCE Tournaments' })] });
     await ensureMsg(how, '# How to join', { embeds: [box('**1.** Verify with Discord on the tournament site (it also adds you here).\n**2.** Fill in your Riot ID, rank and role. Playing with friends? Use the same *party name*.\n**3.** Wait for teams: you\'ll get your team role and private channels.\n**4.** Captains get a DM with the map-veto link before each match.', { title: 'How to join', footer: 'OCE Tournaments' })], components: [linkRow([['Verify & sign up', site + '/'], ['Verify with Discord', verifyUrl]])] });
+    const ensureGuide = async key => {
+      const g = GUIDES[key], ch = st.channels[key]; if (!g || !ch) return;
+      try { const msgs = await bot('GET', `/channels/${ch}/messages?limit=50`); if ((msgs || []).some(m => m.author && m.author.id === me && (m.embeds || []).some(e => e.footer && e.footer.text === GUIDE_FOOT))) return; } catch { return; }
+      const comps = []; const btns = g.buttons ? g.buttons(site) : []; if (btns.length) comps.push(linkRow(btns)); if (g.ticket) comps.push({ type: 1, components: [{ type: 2, style: 1, label: 'Open a ticket', emoji: { name: '🎫' }, custom_id: 'tk:open' }] });
+      const msg = await bot('POST', `/channels/${ch}/messages`, { embeds: [box(g.text, { title: g.title, footer: GUIDE_FOOT })], components: comps });
+      try { await bot('PUT', `/channels/${ch}/pins/${msg.id}`); } catch {} guides.push(key);
+    };
+    for (const key of Object.keys(GUIDES)) { try { await ensureGuide(key); } catch (e) { notes.push('Could not post the guide card in ' + key + ': ' + e.message); } }
     // bot "About Me"
     let botDescription = 'skipped';
     try { await bot('PATCH', '/applications/@me', { description: `Valorant OCE Tournament Maker — sign up and verify: ${site}\n/verify link your Discord · /invite server invite · /team your team, next match and party code`.slice(0, 400) }); botDescription = 'updated'; }
     catch (e) { botDescription = 'failed: ' + e.message; }
-    return { made, reused, patched, reordered, posted, botDescription, notes, verifiedRole: verified, announce: ann };
+    return { made, reused, patched, reordered, posted, guides, botDescription, notes, verifiedRole: verified, announce: ann };
   }
   async function makeTemplate() {
     const g = eff().guildId; let tpl;
@@ -319,6 +339,7 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
         const text = await bot('POST', `/guilds/${c.guildId}/channels`, { name: '🛡・' + SC(slug), type: 0, parent_id: st.category, topic: ('Private channel for ' + tm.name).slice(0, 200), permission_overwrites: ow });
         const voice = await bot('POST', `/guilds/${c.guildId}/channels`, { name: '🔊 ' + SC(tm.name.toLowerCase()).slice(0, 85), type: 2, parent_id: st.category, permission_overwrites: ow });
         rec = st.teams[tm.id] = { role: role.id, text: text.id, voice: voice.id }; save();
+        try { const gm = await bot('POST', `/channels/${text.id}/messages`, { embeds: [box(`This is **${tm.name}**'s private space. Only your team and the organisers can see it.\n\n**What to do**\n▫️ Say hi and agree who is playing and who is the **captain**.\n▫️ Check your matches any time with \`/team\` (next opponent, time, party code).\n▫️ Before each match your captain gets a private veto link: ban/pick maps, share the party code, report the score together.\n▫️ Need help? Open a ticket with \`/ticket\`.`, { title: `🛡 Welcome, ${tm.name}`, color: colorOf(t, tm.id), footer: GUIDE_FOOT })] }); try { await bot('PUT', `/channels/${text.id}/pins/${gm.id}`); } catch {} } catch {}
       }
       let added = 0, missing = 0;
       for (const p of (t.players || []).filter(x => x.teamId === tm.id)) {
