@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Promote this tournament</title>
+<style>:root{--bg:#0a1118;--panel:#131f2b;--line:#26394c;--txt:#ece8e1;--mut:#8b97a3;--red:#ff4655}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;padding:20px 16px;display:flex;flex-direction:column;align-items:center;gap:16px}
+canvas{width:min(100%,560px);height:auto;border-radius:14px;box-shadow:0 10px 40px #000a}.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.btn{background:var(--red);color:#fff;border:0;border-radius:8px;padding:11px 18px;font-weight:800;cursor:pointer;text-decoration:none;font-size:14px}.btn.g{background:#1b2a3a}.btn.on{outline:2px solid #fff}
+.box{width:min(100%,560px);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}textarea{width:100%;min-height:150px;background:#0a1118;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}h2{margin:0 0 8px;font-size:14px;letter-spacing:2px;text-transform:uppercase}</style></head><body>
+<h2 style="font-size:18px">Promote this tournament</h2>
+<div class="row"><button class="btn g on" data-s="sq">Square 1080×1080</button><button class="btn g" data-s="wd">Banner 1920×1080</button><button class="btn g" data-s="st">Story 1080×1920</button></div>
+<canvas id="c"></canvas>
+<div class="row"><button class="btn" id="dl">⬇ Download image</button></div>
+<div class="box"><h2>Caption (copy &amp; paste)</h2><textarea id="cap"></textarea><div class="row" style="margin-top:10px"><button class="btn" id="cc">Copy caption</button><button class="btn g" id="cl">Copy link</button></div></div>
+<script src="/vt.js"></script>
+<script>
+const Q=new URLSearchParams(location.search),$=s=>document.querySelector(s),SZ={sq:[1080,1080],wd:[1920,1080],st:[1080,1920]};let T=null,size='sq';
+const img=src=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src});
+function wrap(x,t,mx,w,lh,y){const words=String(t).split(/\s+/);let l='',n=0;for(const wd of words){const tt=l?l+' '+wd:wd;if(x.measureText(tt).width>w&&l){x.fillText(l,mx,y+n*lh);l=wd;n++}else l=tt}x.fillText(l,mx,y+n*lh);return n+1}
+async function draw(){
+  const c=$('#c'),[W,H]=SZ[size];c.width=W;c.height=H;const x=c.getContext('2d'),t=T,logo=await img('/icon.png'),k=Math.min(W,H)/1080,cx=W/2;
+  const g=x.createLinearGradient(0,0,W,H);g.addColorStop(0,'#14212f');g.addColorStop(1,'#05080c');x.fillStyle=g;x.fillRect(0,0,W,H);
+  x.fillStyle='#ff4655';x.globalAlpha=.16;x.beginPath();x.moveTo(W,0);x.lineTo(W,H*.55);x.lineTo(W*.35,0);x.fill();x.beginPath();x.moveTo(0,H);x.lineTo(0,H*.6);x.lineTo(W*.5,H);x.fill();x.globalAlpha=1;
+  x.fillStyle='#ff4655';x.fillRect(0,0,W,14*k);x.fillRect(0,H-14*k,W,14*k);
+  x.textAlign='center';let y=H*(size==='st'?.2:.17);
+  if(logo){const s=150*k;x.drawImage(logo,cx-s/2,y-s/2,s,s);y+=s*.85}
+  x.fillStyle='#ff4655';x.font=`800 ${34*k}px sans-serif`;x.fillText('VALORANT  ·  OCE',cx,y);y+=125*k;
+  x.fillStyle='#fff';x.font=`900 ${96*k}px sans-serif`;let n=wrap(x,t.name.toUpperCase(),cx,W*.86,104*k,y);y+=n*104*k+10*k;
+  const fm=VT.FORMATS[VT.fmtOf(t)]||'';x.fillStyle='#8b97a3';x.font=`700 ${36*k}px sans-serif`;x.fillText(fm.toUpperCase()+'  ·  BO'+t.bo+(t.finalsBo&&t.finalsBo!==t.bo?'  ·  FINAL BO'+t.finalsBo:''),cx,y);y+=80*k;
+  const chips=[];if(t.startDate)chips.push(['📅',VT.when(t.startDate,VT.okTz(t.tz||VT.DEF_TZ)).replace(/\s*·\s*your time.*$/,'')]);if(t.prizes)chips.push(['🏆',t.prizes.split('\n')[0].slice(0,50)]);chips.push(['👥','Singles, duos, trios & stacks welcome']);
+  for(const [i,tx] of chips){let f=44*k;x.font=`800 ${f}px sans-serif`;while(x.measureText(i+'  '+tx).width>W*.9&&f>18){f-=2;x.font=`800 ${f}px sans-serif`}x.fillStyle='#fff';x.fillText(i+'  '+tx,cx,y);y+=76*k}
+  y=Math.max(y+30*k,H-250*k);
+  const bw=W*.62,bh=110*k;x.fillStyle='#ff4655';x.beginPath();x.roundRect(cx-bw/2,y,bw,bh,16*k);x.fill();x.fillStyle='#fff';x.font=`900 ${52*k}px sans-serif`;x.fillText(t.signupsOpen?'SIGN UP NOW':'WATCH LIVE',cx,y+bh*.66);
+  x.fillStyle='#8b97a3';x.font=`700 ${30*k}px sans-serif`;x.fillText(location.host,cx,y+bh+56*k);
+}
+function caption(){const t=T,u=location.origin+'/',L=[`🎮 ${t.name} — Valorant OCE`];if(t.startDate)L.push(`📅 ${VT.when(t.startDate,VT.okTz(t.tz||VT.DEF_TZ)).replace(/\s*·\s*your time.*$/,'')}`);L.push(`🏆 ${VT.FORMATS[VT.fmtOf(t)]}, BO${t.bo}`);if(t.prizes)L.push(`💰 ${t.prizes.split('\n')[0]}`);L.push('👥 Solo, duo, trio or full stack — we\'ll place you on a team.');L.push('',t.signupsOpen?`Sign up free: ${u}`:`Follow along: ${u}`);if(t.stream)L.push(`📺 ${t.stream}`);L.push('','#Valorant #ValorantOCE #VALORANT #OCE');$('#cap').value=L.join('\n')}
+(async()=>{const D=await (await fetch('/api/state')).json();T=D.tournaments.find(x=>x.id===Q.get('t'))||D.tournaments[0];if(!T){document.body.innerHTML='<p>No tournament yet.</p>';return}
+  document.title='Promote · '+T.name;await draw();caption();
+  document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{size=b.dataset.s;document.querySelectorAll('[data-s]').forEach(q=>q.classList.toggle('on',q===b));draw()});
+  $('#dl').onclick=()=>{const a=document.createElement('a');a.download='tournament-'+size+'.png';a.href=$('#c').toDataURL('image/png');a.click()};
+  $('#cc').onclick=async()=>{try{await navigator.clipboard.writeText($('#cap').value);$('#cc').textContent='Copied ✓'}catch{$('#cap').select()}};
+  $('#cl').onclick=async()=>{try{await navigator.clipboard.writeText(location.origin+'/');$('#cl').textContent='Copied ✓'}catch{}};
+})();
+</script></body></html>

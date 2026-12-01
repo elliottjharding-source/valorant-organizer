@@ -467,6 +467,7 @@ const views = {
       <label class="chk"><input type="checkbox" data-change="tfield" data-k="publicCodes" ${t.publicCodes ? 'checked' : ''}>Show party codes publicly</label></div>
       <div class="row"><label>Stream link <input type="url" style="min-width:260px" placeholder="https://twitch.tv/…" data-change="tfield" data-k="stream" value="${esc(t.stream || '')}"></label>
       <label class="chk"><input type="checkbox" data-change="tfield" data-k="archived" ${t.archived ? 'checked' : ''}>Archived (moves to "Past tournaments" on the public site)</label></div></div>
+      <div class="card"><h2>📣 Promote</h2><p class="mut" style="margin:0 0 8px">Ready-made promo images (square, banner, story) and a caption with your link, dates and prizes. Post them on Discord, X, Instagram, Reddit or send them to friends.</p><div class="row"><a class="btn red" target="_blank" href="${esc(base())}/promo.html?t=${encodeURIComponent(t.id)}">Open promo kit</a></div></div>
       <div class="card"><h2>Version history</h2><p class="mut" style="margin:0 0 8px">Automatic snapshots of everything, taken as you work. Restoring snapshots the current data first, so you can undo it.</p><div class="row"><button class="btn" data-act="history">View versions</button><button class="btn" data-act="dupT">Duplicate this tournament</button></div></div>
       ${D ? hostCard() : ''}
       <div class="card"><h2>Exports</h2><div class="row"><button class="btn" data-act="csvPlayers">Players (CSV)</button><button class="btn" data-act="csvResults">Results (CSV)</button></div></div>
