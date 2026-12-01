@@ -12,6 +12,7 @@ const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 const pkHex = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
 const chans = [], messages = {}, calls = []; let nid = 2000, mock, srv;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const tx = d => (d.content || '') + ' ' + (d.embeds || []).map(e => (e.title || '') + ' ' + (e.description || '')).join(' ');
 before(async () => {
   mock = http.createServer((req, res) => { let b = ''; req.on('data', c => b += c); req.on('end', () => {
     const body = b ? JSON.parse(b) : null, u = req.url, m = req.method; calls.push({ m, u, body }); let x;
@@ -45,7 +46,7 @@ test('unsigned interactions are rejected; /ticket and the panel button open a mo
 let t1;
 test('submitting the modal creates a private channel with the right permissions and a ticket message', async () => {
   const [, r] = await send(modal('u1', 'Ann Lee', 'Teammate no-show', 'He never joined'));
-  assert.equal(r.type, 4); assert.equal(r.data.flags, 64); assert.match(r.data.content, /<#\d+>/);
+  assert.equal(r.type, 4); assert.equal(r.data.flags, 64); assert.match(tx(r.data), /<#\d+>/);
   const cat = chans.find(c => c.type === 4); assert.ok(cat, 'tickets category created'); assert.equal(cat.name, '▬▬ 🎫 ᴛɪᴄᴋᴇᴛꜱ ▬▬');
   t1 = chans.find(c => c.type === 0); assert.match(t1.name, /^🎫・ᴛɪᴄᴋᴇᴛ-0001-ᴀɴɴ-ʟᴇᴇ$/); assert.equal(t1.parent_id, cat.id);
   const ow = t1.permission_overwrites; assert.equal(ow.find(o => o.id === GUILD).deny, '1024', '@everyone cannot see it');
@@ -55,16 +56,16 @@ test('submitting the modal creates a private channel with the right permissions 
 
 test('limit of two open tickets per person', async () => {
   await send(modal('u1', 'Ann Lee', 'Second one'));
-  const [, r] = await send(modal('u1', 'Ann Lee', 'Third one')); assert.match(r.data.content, /already have open tickets/);
+  const [, r] = await send(modal('u1', 'Ann Lee', 'Third one')); assert.match(tx(r.data), /already have open tickets/);
   assert.equal(chans.filter(c => c.type === 0).length, 2);
 });
 
 test('only organisers can claim; owner or organiser can close; transcript is saved and the channel deleted', async () => {
-  let [, r] = await send(btn('u2', 'Rando', 'tk:claim', t1.id)); assert.match(r.data.content, /Only organisers/);
-  [, r] = await send(btn('o1', 'Org', 'tk:claim', t1.id, { roles: [STAFF] })); assert.match(r.data.content, /claimed/);
-  [, r] = await send(btn('u2', 'Rando', 'tk:close', t1.id)); assert.match(r.data.content, /Only the ticket owner/);
+  let [, r] = await send(btn('u2', 'Rando', 'tk:claim', t1.id)); assert.match(tx(r.data), /Only organisers/);
+  [, r] = await send(btn('o1', 'Org', 'tk:claim', t1.id, { roles: [STAFF] })); assert.match(tx(r.data), /claimed/);
+  [, r] = await send(btn('u2', 'Rando', 'tk:close', t1.id)); assert.match(tx(r.data), /Only the ticket owner/);
   messages[t1.id].push({ id: '1', author: { id: 'u1', username: 'Ann' }, timestamp: 'T2', content: 'he left the lobby', embeds: [] });
-  [, r] = await send(btn('u1', 'Ann Lee', 'tk:close', t1.id)); assert.match(r.data.content, /Saving the transcript/);
+  [, r] = await send(btn('u1', 'Ann Lee', 'tk:close', t1.id)); assert.match(tx(r.data), /Saving the transcript/);
   for (let i = 0; i < 40 && chans.some(c => c.id === t1.id); i++) await sleep(150);
   assert.ok(!chans.some(c => c.id === t1.id), 'channel deleted after closing');
   const res = await fetch(B + '/api/admin/discord/tickets/1', { headers: H }), txt = await res.text();
@@ -81,7 +82,7 @@ test('ticket panel is posted with an Open button and remembered', async () => {
 });
 
 test('a closed ticket frees the slot: the person can open another', async () => {
-  const [, r] = await send(modal('u1', 'Ann Lee', 'Fourth one')); assert.match(r.data.content, /Your ticket is open/);
+  const [, r] = await send(modal('u1', 'Ann Lee', 'Fourth one')); assert.match(tx(r.data), /Your ticket is open/);
 });
 
 test('match reminders post once, 15 minutes before; pick\'em leaderboard can be posted', async () => {
@@ -101,7 +102,7 @@ test('match reminders post once, 15 minutes before; pick\'em leaderboard can be 
   assert.equal((await fetch(B + '/api/admin/pickem-post', { method: 'POST', headers: H, body: JSON.stringify({ tid: 'tp' }) })).status, 400, 'nothing to post yet');
   await fetch(B + '/api/pickem', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tid: 'tp', name: 'Zed', picks: { k1: 'a' } }) });
   assert.equal((await fetch(B + '/api/admin/pickem-post', { method: 'POST', headers: H, body: JSON.stringify({ tid: 'tp' }) })).status, 200);
-  const last = messages['777'][messages['777'].length - 1]; assert.match(last.content, /Pick'em leaderboard/); assert.match(last.content, /Zed/);
+  const last = messages['777'][messages['777'].length - 1]; assert.match(last.embeds[0].title, /Pick'em leaderboard/); assert.match(last.embeds[0].description, /Zed/);
 });
 
 test('Discord: result embeds, live board and slash-command answers', async () => {

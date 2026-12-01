@@ -7,6 +7,15 @@ const https = require('https'), http = require('http'), crypto = require('crypto
 
 // fancy small-caps names for channels/categories (letters only; digits, emoji and hyphens stay as they are)
 const SC = str => String(str).replace(/[a-z]/g, c => 'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ'['abcdefghijklmnopqrstuvwxyz'.indexOf(c)]);
+// name matching that survives renames (plain, emoji and small-caps styles all reduce to the same text), so a rebuild finds old channels instead of creating copies
+const SCL = 'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ', ABC = 'abcdefghijklmnopqrstuvwxyz';
+const norm = s => [...String(s || '')].map(c => { const i = SCL.indexOf(c); return i >= 0 ? ABC[i] : c; }).join('').toLowerCase().replace(/[^a-z0-9]/g, '');
+const CAT_ALIAS = { info: ['info'], tournament: ['tournament'], community: ['community'], voice: ['voice'], staff: ['staff'] };
+const CH_ALIAS = { rules: ['welcomerules', 'welcomeandrules'], announcements: ['announcements'], 'how-to-join': ['howtojoin'], 'match-links': ['matchlinks'], results: ['results'], general: ['general'], 'find-a-team': ['findateam'], support: ['support'], lobby: ['lobby'], watch: ['watchparty'], 'staff-chat': ['staffchat', 'staff'], disputes: ['disputes'] };
+const CH_TYPE = { lobby: 2, watch: 2 };
+// every bot message is a styled embed ("box"): box(text, { title, color, fields, footer })
+const BRAND = 0xff4655;
+const box = (desc, o = {}) => { const e = { description: String(desc == null ? '' : desc).slice(0, 4000), color: o.color == null ? BRAND : o.color }; if (o.title) e.title = String(o.title).slice(0, 250); if (o.fields) e.fields = o.fields; if (o.footer) e.footer = { text: String(o.footer).slice(0, 200) }; if (o.thumbnail) e.thumbnail = { url: o.thumbnail }; if (o.url) e.url = o.url; return e; };
 const CAT = (emoji, label) => `▬▬ ${emoji} ${SC(label)} ▬▬`;
 const E = process.env;
 const API = process.env.DISCORD_API_BASE || 'https://discord.com/api/v10';
@@ -153,7 +162,7 @@ function createDiscord({ dataDir, adminFile, secret, vetoEntry, VT, getDb, getMa
   const linkRow = buttons => ({ type: 1, components: buttons.map(([label, url]) => ({ type: 2, style: 5, label, url })) });
   async function dm(userId, content, components) {
     const ch = await bot('POST', '/users/@me/channels', { recipient_id: userId });
-    return bot('POST', `/channels/${ch.id}/messages`, { content, components, allowed_mentions: { parse: [] } });
+    return bot('POST', `/channels/${ch.id}/messages`, { embeds: [typeof content === 'string' ? box(content, { footer: 'OCE Tournaments' }) : content], components, allowed_mentions: { parse: [] } });
   }
   function findMatch(mid) {
     for (const t of organizer().list || []) { const m = (t.matches || []).find(x => x.id === mid); if (m) return { t, m }; }
@@ -184,8 +193,7 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
       } catch (err) { out.dms.push({ team: tm, ok: false, to: cap.p.riotId, why: /50007/.test(err.message) ? 'their DMs are closed to server members' : err.message }); }
     }
     const ch = await announceChannelId();
-    await bot('POST', `/channels/${ch}/messages`, { content: `🗺 **Map veto is open: ${A} vs ${B}** — ${t.name}
-Captains have been sent their private links. Watch it live:`, components: [linkRow([['Watch the veto', pubUrl]])], allowed_mentions: { parse: [] } });
+    await bot('POST', `/channels/${ch}/messages`, { embeds: [box('Captains have been sent their private links. Watch it live:', { title: `🗺 Map veto is open: ${A} vs ${B}`, footer: t.name })], components: [linkRow([['Watch the veto', pubUrl]])], allowed_mentions: { parse: [] } });
     out.channel = ch; return out;
   }
   async function announceCode(e) {
@@ -197,7 +205,8 @@ Captains have been sent their private links. Watch it live:`, components: [linkR
       try { await dm(cap.p.discordId, `🎮 **Party code for ${tname(t, m.a)} vs ${tname(t, m.b)}**\n\`${e.code}\`\nJoin the lobby and play. When it's over, both captains report the score on your veto page.`, undefined); } catch {}
     }
   }
-  async function announceText(text) { const ch = await announceChannelId(); await bot('POST', `/channels/${ch}/messages`, { content: String(text).slice(0, 1900), allowed_mentions: { parse: [] } }); }
+  async function announceText(text) { const ch = await announceChannelId(); await bot('POST', `/channels/${ch}/messages`, { embeds: [box(text, { title: '📢 Announcement', footer: 'OCE Tournaments' })], allowed_mentions: { parse: [] } }); }
+  async function announceEmbed(emb) { const ch = await announceChannelId(); await bot('POST', `/channels/${ch}/messages`, { embeds: [emb], allowed_mentions: { parse: [] } }); }
   async function announceDone(e) {
     if (!enabled()) return;
     try {
@@ -205,10 +214,7 @@ Captains have been sent their private links. Watch it live:`, components: [linkR
       const maps = e.steps.filter(s => s.map && s.act !== 'ban').map((s, i) => `**Map ${i + 1}: ${s.map}**${s.side ? ` — ${nm(s.sideTeam)} starts ${s.side === 'Attack' ? 'attack' : 'defence'}` : ''}${s.team ? ` (picked by ${nm(s.team)})` : ' (decider)'}`);
       const bans = e.steps.filter(s => s.act === 'ban' && s.map).map(s => `${s.map} (${nm(s.team)})`);
       const ch = await announceChannelId();
-      await bot('POST', `/channels/${ch}/messages`, { content: `✅ **Veto complete: ${tname(t, m.a)} vs ${tname(t, m.b)}**
-${maps.join('\n')}
-Bans: ${bans.join(', ')}${m.code ? `
-Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
+      await bot('POST', `/channels/${ch}/messages`, { embeds: [box(maps.join('\n'), { title: `✅ Veto complete: ${tname(t, m.a)} vs ${tname(t, m.b)}`, color: 0x3ddc97, fields: [{ name: '🚫 Bans', value: bans.join(', ') || '–', inline: false }, ...(m.code ? [{ name: 'Party code', value: '`' + m.code + '`', inline: false }] : [])], footer: t.name })], allowed_mentions: { parse: [] } });
     } catch {}
   }
   // ---- one-click server layout + shareable template ----
@@ -242,13 +248,14 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
     const staffOw = [{ id: everyone, type: 0, deny: String(P.view) }, orgAllow, botAllow];
     const find = (key, bucket, pred) => (chans || []).find(x => x.id === st[bucket][key]) || (chans || []).find(pred);
     const cat = async (key, name, ow) => {
-      const ch = find(key, 'categories', x => x.type === 4 && x.name.toLowerCase() === name.toLowerCase());
+      const ch = find(key, 'categories', x => x.type === 4 && (norm(x.name) === norm(name) || (CAT_ALIAS[key] || []).includes(norm(x.name))));
       if (ch) { st.categories[key] = ch.id; if (rebuild) { await bot('PATCH', `/channels/${ch.id}`, { name, permission_overwrites: ow || [] }); patched.push('category ' + name); } else reused.push('category ' + name); return ch.id; }
       const n = await bot('POST', `/guilds/${g}/channels`, { name, type: 4, permission_overwrites: ow || [] }); chans.push(n); st.categories[key] = n.id; made.push('category ' + name); return n.id;
     };
     // ow: overwrites for a channel that should differ from its category (omitted on create = synced with the category)
     const chan = async (key, name, type, parent, extra = {}, catOw) => {
-      const ch = find(key, 'channels', x => x.type === type && x.name === name && x.parent_id === parent);
+      const same = x => x.type === type && (x.name === name || (CH_ALIAS[key] || [norm(name)]).includes(norm(x.name)));
+      const ch = (chans || []).find(x => x.id === st.channels[key]) || (chans || []).find(x => same(x) && x.parent_id === parent) || (chans || []).find(same);
       if (ch) {
         st.channels[key] = ch.id;
         if (rebuild) { const body = { name, parent_id: parent, permission_overwrites: extra.permission_overwrites || catOw || [] }; if (type === 0) body.topic = extra.topic || ''; await bot('PATCH', `/channels/${ch.id}`, body); patched.push((type === 2 ? '🔊 ' : '#') + name); } else reused.push((type === 2 ? '🔊 ' : '#') + name);
@@ -279,13 +286,13 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
     const posted = [];
     const ensureMsg = async (ch, marker, payload) => {
       let have = true;
-      try { const msgs = await bot('GET', `/channels/${ch}/messages?limit=50`); have = (msgs || []).some(m => m.author && m.author.id === me && String(m.content || '').startsWith(marker)); }
+      try { const msgs = await bot('GET', `/channels/${ch}/messages?limit=50`); have = (msgs || []).some(m => m.author && m.author.id === me && (String(m.content || '').startsWith(marker) || (m.embeds || []).some(e => e.title && ('# ' + e.title).startsWith(marker)))); }
       catch { have = made.some(m => m === '#📜・' + SC('welcome-rules') || m === '#🚀・' + SC('how-to-join')); /* can't read history: only post into channels created just now */ }
       if (!have) { await bot('POST', `/channels/${ch}/messages`, payload); posted.push(marker.replace(/^# /, '')); }
     };
     const verifyUrl = site + '/auth/discord';
-    await ensureMsg(rules, '# Welcome', { content: `# Welcome 👋\n**Rules**\n1. Be respectful — no harassment, hate or cheating.\n2. Use your real Riot ID on signups.\n3. Captains: report scores honestly; both captains must agree.\n4. Organisers have the final say on disputes.\n5. Have fun — GG.` });
-    await ensureMsg(how, '# How to join', { content: `# How to join\n1. **Verify with Discord** on the tournament site (it also adds you here).\n2. Fill in your Riot ID, rank and role. Playing with friends? Use the same *party name*.\n3. Wait for teams — you'll get your team role and private channels.\n4. Captains get a DM with the map-veto link before each match.`, components: [linkRow([['Verify & sign up', site + '/'], ['Verify with Discord', verifyUrl]])] });
+    await ensureMsg(rules, '# Welcome', { embeds: [box('**Rules**\n▫️ Be respectful: no harassment, hate or cheating.\n▫️ Use your real Riot ID on signups.\n▫️ Captains: report scores honestly; both captains must agree.\n▫️ Organisers have the final say on disputes.\n▫️ Have fun, GG.', { title: 'Welcome 👋', footer: 'OCE Tournaments' })] });
+    await ensureMsg(how, '# How to join', { embeds: [box('**1.** Verify with Discord on the tournament site (it also adds you here).\n**2.** Fill in your Riot ID, rank and role. Playing with friends? Use the same *party name*.\n**3.** Wait for teams: you\'ll get your team role and private channels.\n**4.** Captains get a DM with the map-veto link before each match.', { title: 'How to join', footer: 'OCE Tournaments' })], components: [linkRow([['Verify & sign up', site + '/'], ['Verify with Discord', verifyUrl]])] });
     // bot "About Me"
     let botDescription = 'skipped';
     try { await bot('PATCH', '/applications/@me', { description: `Valorant OCE Tournament Maker — sign up and verify: ${site}\n/verify link your Discord · /invite server invite · /team your team, next match and party code`.slice(0, 400) }); botDescription = 'updated'; }
@@ -435,7 +442,7 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
       if (!verifyInteraction(req, raw)) { res.writeHead(401); res.end('invalid request signature'); return true; }
       const i = JSON.parse(raw);
       if (i.type === 1) return h.json(200, { type: 1 }), true;
-      const reply = (content, components) => h.json(200, { type: 4, data: { content, flags: 64, ...(components ? { components } : {}) } });
+      const reply = (content, components) => h.json(200, { type: 4, data: { embeds: [box(content, { color: /^(Could not|Only |This is not|Please|Unknown|You already)/.test(String(content)) ? 0xe0405a : BRAND })], flags: 64, ...(components ? { components } : {}) } });
       const uid = (i.member && i.member.user && i.member.user.id) || (i.user && i.user.id);
       const name = i.data && i.data.name, site = base(req);
       const uname = (i.member && i.member.user && (i.member.user.global_name || i.member.user.username)) || (i.user && i.user.username) || 'user';
@@ -444,10 +451,10 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
         if (cid === 'tk:open') return h.json(200, ticketModal()), true;
         const tk = TK().list.find(x => x.channelId === i.channel_id && x.status === 'open');
         if (!tk) return reply('This is not an open ticket.'), true;
-        if (cid === 'tk:claim') { if (!isStaff(i)) return reply('Only organisers can claim tickets.'), true; tk.claimedBy = uid; tk.claimedName = uname; save(); return h.json(200, { type: 4, data: { content: `🙋 <@${uid}> claimed this ticket.`, allowed_mentions: { parse: [] } } }), true; }
+        if (cid === 'tk:claim') { if (!isStaff(i)) return reply('Only organisers can claim tickets.'), true; tk.claimedBy = uid; tk.claimedName = uname; save(); return h.json(200, { type: 4, data: { embeds: [box(`🙋 <@${uid}> claimed this ticket.`, { color: 0x3ddc97 })], allowed_mentions: { parse: [] } } }), true; }
         if (cid === 'tk:close') {
           if (!(isStaff(i) || uid === tk.opener)) return reply('Only the ticket owner or an organiser can close this.'), true;
-          h.json(200, { type: 4, data: { content: '🔒 Saving the transcript and closing this ticket…', allowed_mentions: { parse: [] } } });
+          h.json(200, { type: 4, data: { embeds: [box('Saving the transcript and closing this ticket…', { title: '🔒 Closing', color: 0xf5b942 })], allowed_mentions: { parse: [] } } });
           setTimeout(() => closeTicket(tk, uname).catch(() => {}), 2500); return true;
         }
       }
@@ -479,6 +486,19 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
       try {
         if (p === '/api/admin/discord/ticket-panel' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e3)); return h.json(200, await postTicketPanel(/^\d{5,25}$/.test(String(b.channelId || '')) ? String(b.channelId) : '')), true; }
         if (p === '/api/admin/discord/commands' && req.method === 'POST') { await bot('PUT', `/applications/${c.clientId}/guilds/${c.guildId}/commands`, COMMANDS); return h.json(200, { ok: true }), true; }
+        if (p === '/api/admin/discord/dedupe' && req.method === 'POST') {
+          const b = JSON.parse(await h.readBody(req, 1e3)), all = (await bot('GET', `/guilds/${c.guildId}/channels`)) || [], st = store.setup || { channels: {}, categories: {} };
+          const keyOf = x => { if (x.type === 4) return Object.keys(CAT_ALIAS).find(k => CAT_ALIAS[k].includes(norm(x.name))) && 'cat:' + Object.keys(CAT_ALIAS).find(k => CAT_ALIAS[k].includes(norm(x.name))); const k = Object.keys(CH_ALIAS).find(k => (CH_TYPE[k] || 0) === x.type && CH_ALIAS[k].includes(norm(x.name))); return k && 'ch:' + k; };
+          const groups = {}; all.forEach(x => { const k = keyOf(x); if (k) (groups[k] = groups[k] || []).push(x); });
+          const out = [], deleted = [], skipped = [];
+          for (const [k, list] of Object.entries(groups)) {
+            if (list.length < 2) continue; const stored = k.startsWith('cat:') ? st.categories[k.slice(4)] : st.channels[k.slice(3)];
+            const keep = list.find(x => x.id === stored) || [...list].sort((x, y) => (BigInt(x.id) < BigInt(y.id) ? -1 : 1))[0], extras = list.filter(x => x !== keep);
+            out.push({ key: k, keep: { id: keep.id, name: keep.name }, extras: extras.map(x => ({ id: x.id, name: x.name })) });
+            if (b.apply) for (const x of extras) { if (x.type === 4 && all.some(y => y.parent_id === x.id)) { skipped.push({ id: x.id, name: x.name, why: 'still has channels inside' }); continue; } try { await bot('DELETE', `/channels/${x.id}`); deleted.push({ id: x.id, name: x.name }); } catch (e) { skipped.push({ id: x.id, name: x.name, why: e.message }); } }
+          }
+          return h.json(200, { groups: out, deleted, skipped }), true;
+        }
         if (p === '/api/admin/discord/remind-now' && req.method === 'POST') { await remindTick(); return h.json(200, { ok: true }), true; }
         if (p === '/api/admin/discord/invite' && req.method === 'POST') return h.json(200, { invite: await makeInvite() }), true;
         if (p === '/api/admin/discord/build' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 2e3)); return h.json(200, await buildServer({ gate: !!b.gate, site, rebuild: !!b.rebuild })), true; }
@@ -491,6 +511,6 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
     }
     return false;
   }
-  return { handle, onState, remindTick, announce: text => announceText(text), verifiedUser, enabled, announceDone, announceCode, inviteUrl: () => store.invite || '' };
+  return { handle, onState, remindTick, announce: text => announceText(text), announceEmbed, verifiedUser, enabled, announceDone, announceCode, inviteUrl: () => store.invite || '' };
 }
 module.exports = { createDiscord };

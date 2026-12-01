@@ -26,7 +26,8 @@ before(async () => {
     if (u === `/guilds/${GUILD}/channels` && m === 'PATCH') { body.forEach(o => Object.assign(chans.find(c => c.id === o.id), o)); return j(204, {}); }
     if ((x = u.match(/^\/channels\/(\d+)$/)) && m === 'PATCH') { Object.assign(chans.find(c => c.id === x[1]), body); return j(200, {}); }
     if ((x = u.match(/^\/channels\/(\d+)\/messages(\?.*)?$/)) && m === 'GET') return j(200, messages[x[1]] || []);
-    if ((x = u.match(/^\/channels\/(\d+)\/messages$/)) && m === 'POST') { (messages[x[1]] = messages[x[1]] || []).push({ id: String(nid++), author: { id: ME }, content: body.content }); return j(200, {}); }
+    if ((x = u.match(/^\/channels\/(\d+)\/messages$/)) && m === 'POST') { (messages[x[1]] = messages[x[1]] || []).push({ id: String(nid++), author: { id: ME }, content: body.content, embeds: body.embeds }); return j(200, {}); }
+    if ((x = u.match(/^\/channels\/(\d+)$/)) && m === 'DELETE') { const i = chans.findIndex(c => c.id === x[1]); if (i >= 0) chans.splice(i, 1); return j(200, {}); }
     if (u === '/applications/@me' && m === 'PATCH') { if (failApp) return j(403, { message: 'Missing Access' }); appDesc = body.description; return j(200, {}); }
     if (u === `/guilds/${GUILD}/templates` && m === 'POST') { tpl = { code: 'TPL1' }; return j(200, tpl); }
     j(404, { message: 'not mocked: ' + m + ' ' + u });
@@ -93,4 +94,15 @@ test('a failing bot-description call is reported but does not fail the build', a
   const [st, r] = await post('/api/admin/discord/build', { gate: false, rebuild: true });
   failApp = false;
   assert.equal(st, 200); assert.match(r.botDescription, /^failed: Discord 403/); assert.ok(r.patched.length >= 17, 'everything else still rebuilt');
+});
+
+test('duplicate channels (e.g. copies left by an old naming scheme) are found and removed safely; names in any style match on rebuild', async () => {
+  const voice = byName('▬▬ 🔊 ᴠᴏɪᴄᴇ ▬▬'), before = chans.length;
+  chans.push({ id: '9001', name: '🎮 Lobby', type: 2, parent_id: voice.id }, { id: '9002', name: '━━ 📌 INFO ━━', type: 4 }, { id: '9003', name: 'my-own-channel', type: 0 });
+  let [st, r] = await post('/api/admin/discord/dedupe', { apply: false }); assert.equal(st, 200);
+  const flat = r.groups.flatMap(g => g.extras.map(x => x.id)).sort(); assert.deepEqual(flat, ['9001', '9002'], 'only copies of the bot\'s own channels are listed, never custom ones'); assert.equal(chans.length, before + 3, 'a dry run deletes nothing');
+  [st, r] = await post('/api/admin/discord/dedupe', { apply: true }); assert.deepEqual(r.deleted.map(x => x.id).sort(), ['9001', '9002']);
+  assert.ok(!chans.some(c => c.id === '9001' || c.id === '9002')); assert.ok(chans.some(c => c.id === '9003'), 'the custom channel is untouched'); assert.ok(byName('🎮 ʟᴏʙʙʏ') && byName('▬▬ 📌 ɪɴꜰᴏ ▬▬'), 'the real ones are kept');
+  // a rebuild now recognises an old-style name instead of creating a copy
+  const n0 = chans.length; byName('🎮 ʟᴏʙʙʏ').name = '🎮 Lobby'; const [, b] = await post('/api/admin/discord/build', { gate: true }); assert.equal(chans.length, n0, 'no new channels were created'); assert.equal(b.made.length, 0);
 });
