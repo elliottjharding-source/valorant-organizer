@@ -54,7 +54,7 @@ function fetchMapArt() {
     const https = require('https');
     const req = https.get('https://valorant-api.com/v1/maps', { timeout: 8000 }, res => {
       let b = ''; res.on('data', c => { b += c; if (b.length > 5e6) req.destroy(); });
-      res.on('end', () => { try { const out = {}; for (const m of JSON.parse(b).data || []) if (m.displayName && m.splash) out[m.displayName] = { splash: m.splash, wide: m.listViewIcon || m.splash, tall: m.listViewIconTall || m.splash }; resolve(out); } catch { resolve(null); } });
+      res.on('end', () => { try { const out = {}; for (const m of JSON.parse(b).data || []) if (m.displayName && m.splash) out[m.displayName] = { std: !!m.tacticalDescription, splash: m.splash, wide: m.listViewIcon || m.splash, tall: m.listViewIconTall || m.splash }; resolve(out); } catch { resolve(null); } });
     });
     req.on('timeout', () => req.destroy()); req.on('error', () => resolve(null));
   });

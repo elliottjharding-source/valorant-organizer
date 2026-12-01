@@ -81,11 +81,13 @@ const status = (t, m) => m.winner ? (m.bye ? 'bye' : 'done') : (m.a && m.b ? 'li
 
 // ---------- veto logic ----------
 function vetoPlan(n, bo) {
-  const A = 'a', B = 'b';
-  let pre = bo === 1 ? [] : bo === 3 ? [['ban', A], ['ban', B], ['pick', A], ['pick', B]] : [['ban', A], ['ban', B], ['pick', A], ['pick', B], ['pick', A], ['pick', B]];
-  if (n < pre.length + 1) pre = [];
-  const steps = pre.map(([act, team]) => ({ act, team, map: null, sideTeam: act === 'pick' ? (team === A ? B : A) : null, side: null }));
-  for (let k = 0, left = n - pre.length - 1; k < left; k++) steps.push({ act: 'ban', team: k % 2 ? B : A, map: null, sideTeam: null, side: null });
+  // bans A,B, then alternating picks (bo-1 of them, each followed by the other team choosing a side), any remaining bans, then the decider.
+  // Always uses exactly n maps; for a pool too small for the series it keeps as many picks as fit.
+  const A = 'a', B = 'b', picks = Math.max(0, Math.min(bo - 1, n - 1)), bans = Math.max(0, n - picks - 1), open = Math.min(bans, 2), steps = [];
+  const ban = team => ({ act: 'ban', team, map: null, sideTeam: null, side: null }), pick = team => ({ act: 'pick', team, map: null, sideTeam: team === A ? B : A, side: null });
+  for (let k = 0; k < open; k++) steps.push(ban(k % 2 ? B : A));
+  for (let k = 0; k < picks; k++) steps.push(pick(k % 2 ? B : A));
+  for (let k = 0; k < bans - open; k++) steps.push(ban(k % 2 ? B : A));
   steps.push({ act: 'decider', team: null, map: null, sideTeam: null, side: null });
   return steps;
 }
@@ -356,7 +358,8 @@ const views = {
     return `<div class="page-h"><h1>Maps</h1><span class="mut">${t.pool.length} in pool</span></div><div class="card"><div class="row"><p class="mut grow" style="margin:0">Click a map to add or remove it from the veto pool. Pick/ban counts come from vetoes you run.</p><button class="btn sm" data-act="defaultPool">Reset to default 7</button></div><div class="sp"></div>
       ${VT.mapCards(t, { all: S.allMaps, attr: n => `data-act="togglePool" data-map="${esc(n)}"` })}<div class="sp"></div>
       <div class="row"><input id="nm" placeholder="Add custom map"><button class="btn" data-act="addMap">Add</button></div>
-      ${t.pool.length < 3 ? '<p style="color:var(--amb)">Need at least 3 maps for a veto.</p>' : ''}</div>`;
+      ${t.pool.length < 3 ? '<p style="color:var(--amb)">Need at least 3 maps for a veto.</p>' : ''}${t.pool.length >= 3 && t.pool.length < Math.max(t.bo, t.finalsBo) ? `<p style="color:var(--amb)">A BO${Math.max(t.bo, t.finalsBo)} needs at least ${Math.max(t.bo, t.finalsBo)} maps in the pool (you have ${t.pool.length}).</p>` : ''}
+      ${(() => { const art = VT.mapArt ? VT.mapArt() : {}, extra = Object.keys(art).filter(n => art[n].std && !S.allMaps.includes(n)); return extra.length ? `<div class="row" style="margin-top:8px"><span class="mut grow">New official maps found: ${esc(extra.join(', '))}</span><button class="btn sm" data-act="addOfficial">Add them</button></div>` : ''; })()}</div>`;
   },
   broadcast(t) {
     const o = S.obs, st = OBS.state, sc = st.scenes, o2 = (v) => sc.map(n => `<option ${n === v ? 'selected' : ''}>${esc(n)}</option>`).join(''), base = location.origin + '/overlay.html?t=' + t.id;
@@ -635,6 +638,7 @@ const actions = {
   vetoUndo: d => { const v = M(d.id).veto; for (let i = v.steps.length - 1; i >= 0; i--) if (v.steps[i].map) { const s = v.steps[i]; s.map = null; s.side = null; if (s.act === 'decider') s.sideTeam = null; break; } render(); },
   vetoReset: d => { const m = M(d.id); m.veto = null; render(); },
   addMap: () => { const n = $('#nm').value.trim(); if (!n) return; if (!S.allMaps.includes(n)) S.allMaps.push(n); const t = cur(); if (!t.pool.includes(n)) t.pool.push(n); render(); },
+  addOfficial: () => { const art = VT.mapArt(); Object.keys(art).filter(n => art[n].std && !S.allMaps.includes(n)).forEach(n => S.allMaps.push(n)); S.allMaps.sort(); render(); toast('Official maps added. Click them to put them in the pool.'); },
   defaultPool: () => { cur().pool = DEFAULT_POOL.slice(); render(); },
   export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' })); a.download = 'valorant-organizer-backup.json'; a.click(); },
   import: () => $('#file').click(),
@@ -747,7 +751,7 @@ document.addEventListener('change', e => {
 $('#dlg').addEventListener('close', () => { if (modal || pmodal) { modal = null; pmodal = null; render(); } });
 render();
 schedulePush();
-VT.loadMapArt().then(() => render());
+VT.loadMapArt().then(() => { render(); });
 setTimeout(syncVetos, 1500);
 (async () => {
   const info = await D.info().catch(() => ({ urls: [] }));

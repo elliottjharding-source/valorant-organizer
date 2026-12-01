@@ -268,5 +268,5 @@
     const per = (x, y) => ({ rounds: n(x, y), point: !ot && x === 12 && y < 12 || ot && x - y === 1 });
     return { started, ot, a: per(A, B), b: per(B, A), mapsA: need - (+sa || 0), mapsB: need - (+sb || 0), need };
   }
-  g.VT = { swissTotal, hasTable, GUNS, GUN_LIST, ARMOR, winCond, trackerUrl, trackerLink, awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
+  g.VT = { mapArt: () => ART, swissTotal, hasTable, GUNS, GUN_LIST, ARMOR, winCond, trackerUrl, trackerLink, awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
 })(window);

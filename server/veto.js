@@ -120,6 +120,8 @@ function createVeto({ dataDir, getDb, persist, broadcast, onDone, onCode }) {
           const pool = (Array.isArray(b.pool) ? b.pool : []).slice(0, 20).map(x => str(x, 30)).filter(Boolean);
           const steps = (Array.isArray(b.steps) ? b.steps : []).slice(0, 20).map(s => ({ act: ['ban', 'pick', 'decider'].includes(s.act) ? s.act : 'ban', team: s.team === 'a' || s.team === 'b' ? s.team : null, map: null, sideTeam: s.act === 'pick' ? other(s.team) : null, side: null }));
           if (pool.length < 3 || !steps.length) return h.json(400, { error: 'Need at least 3 maps.' }), true;
+          if (new Set(pool).size !== pool.length) return h.json(400, { error: 'The map pool has a map listed twice.' }), true;
+          if (steps.length > pool.length) return h.json(400, { error: `This veto needs ${steps.length} maps but the pool only has ${pool.length}.` }), true;
           store[mid] = { mid, tid: str(b.tid, 20), pool, steps, tokA: crypto.randomBytes(12).toString('base64url'), tokB: crypto.randomBytes(12).toString('base64url'), code: '', reports: {}, result: null, dispute: false, at: Date.now() };
           autoDecider(store[mid]); save(); publish(mid);
         }

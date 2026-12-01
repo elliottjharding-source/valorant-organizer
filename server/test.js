@@ -393,3 +393,16 @@ test('Swiss: pairings never repeat, byes are spread, rounds auto-advance, a cham
   const t2 = { id: 's', name: 'S', format: 'swiss', bo: 1, finalsBo: 1, teams: Array.from({ length: 8 }, (_, i) => ({ id: 't' + i, name: 'T' + i })), players: [], matches: [] }; VT.generate(t2);
   assert.equal(t2.matches.length, 4, 'only round 1 exists at first'); assert.equal(VT.champion(t2), null);
 });
+
+test('veto plan uses every map in the pool and always yields enough maps for the series', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'public/admin/app.js'), 'utf8'), i = src.indexOf('function vetoPlan'), j = src.indexOf('const curStep');
+  const vetoPlan = new Function(src.slice(i, j) + '; return vetoPlan;')();
+  for (const bo of [1, 3, 5]) for (let n = 3; n <= 14; n++) {
+    const s = vetoPlan(n, bo), picks = s.filter(x => x.act === 'pick').length;
+    assert.equal(s.length, n, `BO${bo} n=${n}: every map gets a step`); assert.equal(s[s.length - 1].act, 'decider');
+    if (n >= bo) assert.equal(picks + 1, bo, `BO${bo} n=${n}: picks+decider = series length`); else assert.equal(picks, n - 1);
+    s.filter(x => x.act === 'pick').forEach(x => assert.notEqual(x.sideTeam, x.team, 'the other team picks the side'));
+  }
+  assert.deepEqual(vetoPlan(7, 3).map(x => x.act + (x.team || '')), ['bana', 'banb', 'picka', 'pickb', 'bana', 'banb', 'decider']);
+  assert.deepEqual(vetoPlan(3, 3).map(x => x.act), ['pick', 'pick', 'decider'], 'tiny pool still gives a BO3 its three maps');
+});
