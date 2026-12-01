@@ -3,6 +3,7 @@
 // Run standalone (node server.js) or embedded in the desktop app (require + createServer).
 const { createDiscord } = require('./discord.js');
 const { createVeto } = require('./veto.js');
+const { createGraphics } = require('./graphics.js');
 const tracker = require('./tracker.js');
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
 
@@ -11,7 +12,7 @@ const num = v => (v === '' || v == null || isNaN(+v) ? '' : +v);
 const RANKS = ['Unranked', 'Iron', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Ascendant', 'Immortal', 'Radiant'], ROLES = ['Flex', 'Duelist', 'Initiator', 'Controller', 'Sentinel'];
 const SCENES = ['auto', 'starting', 'matchup', 'lineup', 'veto', 'live', 'stats', 'player', 'summary', 'bracket', 'schedule', 'brb', 'thanks', 'wincon'];
 const RIOT_ID = /^.{1,32}#[A-Za-z0-9]{2,8}$/;
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
 
 function lanAddresses() {
@@ -48,6 +49,9 @@ function sanitize(body, mkLogo) {
 }
 
 // Official map artwork via valorant-api.com (cached for a day; empty on failure so pages fall back to gradients)
+// Standard maps ship with the site (public/maps/<uuid>.jpg), so the pictures always load, even offline or behind a blocking network.
+const BUNDLED_MAPS = { Ascent: '7eaecc1b-4337-bbf6-6ab9-04b8f06b3319', Split: 'd960549e-485c-e861-8d71-aa9d1aed12a2', Fracture: 'b529448b-4d60-346e-e89e-00a4c527a405', Bind: '2c9d57ec-4431-9c5e-2939-8f9ef6dd5cba', Breeze: '2fb9a4fd-47b8-4e7d-a969-74b4046ebd53', Abyss: '224b0a95-48b9-f703-1bd8-67aca101a61f', Lotus: '2fe4ed3a-450a-948b-6d6b-e89a78e680a9', Sunset: '92584fbe-486a-b1b2-9faa-39b0f486b498', Pearl: 'fd267378-4d1d-484f-ff52-77821ed10dc2', Summit: '756da597-416b-c0f2-f47b-afbdf28670bc', Icebox: 'e2ad5c54-4114-a870-9641-8ea21279579a', Corrode: '1c18ab1f-420d-0d8b-71d0-77ad3c439115', Haven: '2bee0dc9-4ffe-519b-1cbd-7fbe763a6047' };
+const bundledArt = () => { const out = {}; for (const [n, u] of Object.entries(BUNDLED_MAPS)) { if (fs.existsSync(path.join(__dirname, 'public/maps', u + '.jpg'))) { const url = `/maps/${u}.jpg`; out[n] = { std: true, splash: url, wide: url, tall: url }; } } return out; };
 let mapArt = { at: 0, data: {} };
 function fetchMapArt() {
   return new Promise(resolve => {
@@ -61,7 +65,7 @@ function fetchMapArt() {
 }
 async function getMapArt() {
   if (Date.now() - mapArt.at > (Object.keys(mapArt.data).length ? 864e5 : 6e5)) { const d = await fetchMapArt(); mapArt = { at: Date.now(), data: d || mapArt.data }; }
-  return mapArt.data;
+  return { ...mapArt.data, ...bundledArt() }; // bundled pictures win; online data adds any newer maps
 }
 
 // Valorant player-card catalogue (valorant-api.com, no key) + image proxy with disk cache
@@ -129,6 +133,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
   }
   let veto = null;
   const discord = createDiscord({ dataDir, adminFile: ADMIN_FILE, secret: crypto.createHash('sha256').update('discord:' + key).digest('hex'), vetoEntry: mid => veto && veto.get(mid) });
+  const graphics = VTs ? createGraphics({ getDb: () => db, VT: VTs, getMapArt }) : null;
   veto = createVeto({ dataDir, getDb: () => db, persist: () => persist(), broadcast: () => broadcast(), onDone: e => discord.announceDone(e), onCode: e => discord.announceCode(e) });
 
   const server = http.createServer(async (req, res) => {
@@ -174,6 +179,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/api/admin/info' && req.method === 'GET') { if (!admin()) return; const pt = server.address().port; return json(200, { port: pt, urls: lanAddresses().map(a => `http://${a}:${pt}`) }); }
       if (await discord.handle(req, res, p, { json, readBody, admin })) return;
       if (await veto.handle(req, res, p, { json, readBody, admin, over, ip })) return;
+      if (graphics && await graphics.handle(req, res, p, { json }, (process.env.PUBLIC_URL || '').replace(/\/+$/, '') || `${(req.headers['x-forwarded-proto'] || 'http').split(',')[0]}://${req.headers.host}`)) return;
       if (p === '/api/cards' && req.method === 'GET') { const d = await getCards(); res.setHeader('Cache-Control', 'public, max-age=3600'); return json(200, d); }
       { const cm = p.match(/^\/api\/card\/([0-9a-fA-F-]{36})\/(small|wide|large)\.png$/);
         if (cm && req.method === 'GET') {
@@ -290,7 +296,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         const html = fs.readFileSync(f, 'utf8').replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`).replace('</head>', tags + '</head>');
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }); return res.end(html);
       }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' }); fs.createReadStream(f).pipe(res);
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': /^\/maps\//.test(p) ? 'public, max-age=604800' : 'no-cache' }); fs.createReadStream(f).pipe(res);
     } catch (e) { if (process.env.DEBUG) console.error(e); json(400, { error: 'bad request' }); }
   });
   return new Promise((resolve, reject) => {

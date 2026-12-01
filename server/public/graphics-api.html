@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Graphics API</title>
+<style>:root{--bg:#0a1118;--panel:#131f2b;--line:#26394c;--txt:#ece8e1;--mut:#8b97a3;--red:#ff4655}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;line-height:1.5;padding:24px 16px}main{max-width:860px;margin:0 auto}h1{margin:0 0 6px}h2{font-size:14px;letter-spacing:2px;text-transform:uppercase;margin:28px 0 8px}p{color:var(--mut)}code,pre{background:#0d1822;border:1px solid var(--line);border-radius:6px;font-family:ui-monospace,monospace;font-size:13px}code{padding:1px 6px}pre{padding:12px;overflow:auto}
+.ep{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:8px 0;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}.ep b{color:var(--red);font-size:12px}.ep a{color:var(--txt)}.ep span{color:var(--mut);flex:1;min-width:200px}</style></head><body><main>
+<h1>Graphics API</h1><p>Read-only, public JSON for broadcast graphics: OBS browser sources, vMix, CasparCG, Streamer.bot or your own overlays. Everything is CORS-enabled and uses absolute image URLs (map art, player cards, team logos).</p>
+<h2>Endpoints</h2><div id="eps"></div>
+<h2>Live updates</h2><p>Subscribe to <code>/api/events</code> (Server-Sent Events, event <code>update</code>) and re-fetch when it fires. Add <code>?t=&lt;tournamentId&gt;</code> to pick a tournament (default: the first).</p>
+<pre>const es = new EventSource('/api/events');
+async function refresh() {
+  const m = await (await fetch('/api/graphics/live')).json();
+  console.log(m.teamA.name, m.teamA.roundScore, '-', m.teamB.roundScore, m.currentMap && m.currentMap.name);
+}
+es.addEventListener('update', refresh); refresh();</pre>
+<h2>Example: <code>/api/graphics/match/{id}</code></h2><pre id="ex">Loading…</pre>
+<script>
+const E=[['/api/graphics/tournament','Name, format, counts, champion, teams with logos'],['/api/graphics/live','The live match (or next / last) with everything below'],['/api/graphics/match/{matchId}','Teams, rosters with cards, ranks, loadouts, stats, score, side, current map art, veto, win condition'],['/api/graphics/standings','Table for round robin / Swiss / any format'],['/api/graphics/bracket','Sections, columns, matches'],['/api/graphics/schedule','Upcoming matches with ISO start times'],['/api/graphics/player/{playerId}','Stats, agents, card art'],['/api/graphics/maps','Map pool with images and pick / ban counts']];
+document.getElementById('eps').innerHTML=E.map(([u,d])=>`<div class="ep"><b>GET</b><a href="${u.includes('{')?'#':u}"><code>${u}</code></a><span>${d}</span></div>`).join('');
+fetch('/api/graphics/live').then(r=>r.json()).then(j=>{document.getElementById('ex').textContent=JSON.stringify(j,null,2).slice(0,2600)+'\n…'}).catch(()=>{document.getElementById('ex').textContent='No match yet.'});
+</script></main></body></html>

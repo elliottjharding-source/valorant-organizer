@@ -406,3 +406,18 @@ test('veto plan uses every map in the pool and always yields enough maps for the
   assert.deepEqual(vetoPlan(7, 3).map(x => x.act + (x.team || '')), ['bana', 'banb', 'picka', 'pickb', 'bana', 'banb', 'decider']);
   assert.deepEqual(vetoPlan(3, 3).map(x => x.act), ['pick', 'pick', 'decider'], 'tiny pool still gives a BO3 its three maps');
 });
+
+test('graphics API: public JSON with absolute asset URLs, map art always available', async () => {
+  await publish([{ id: 'gx', name: 'Gfx', bo: 3, finalsBo: 3, tz: 'Australia/Sydney', pool: ['Ascent'], teams: [team('a', 'Alpha'), team('b', 'Bravo')], players: [{ id: 'p1', riotId: 'Ann#OCE', rank: 'Gold', role: 'Duelist', teamId: 'a', card: '1711d20d-4b1c-c64a-14be-d4ae58a457c6' }],
+    matches: [{ id: 'gm', r: 0, i: 0, a: 'a', b: 'b', live: true, sa: 1, sb: 0, time: '2030-01-01T19:00', cur: { map: 'Ascent', ra: 12, rb: 9, loadout: { p1: { gun: 'Vandal', armor: 'Light shield' } } } }] }]);
+  const g = async p => { const r = await fetch(B + '/api/graphics' + p); return [r.status, await r.json(), r.headers.get('access-control-allow-origin')]; };
+  let [s, j, cors] = await g('/match/gm?t=gx'); assert.equal(s, 200); assert.equal(cors, '*');
+  assert.equal(j.status, 'live'); assert.equal(j.bestOf, 3); assert.equal(j.startsAt, '2030-01-01T08:00:00.000Z'); assert.equal(j.teamA.roundScore, 12); assert.equal(j.teamA.seriesScore, 1);
+  assert.equal(j.winCondition.teamA.mapPoint, true); assert.equal(j.teamA.roster[0].loadout.gun, 'Vandal'); assert.match(j.teamA.roster[0].card.small, /^http.*\/api\/card\/1711d20d.*small\.png$/);
+  assert.match(j.currentMap.image.splash, /^http.*\/maps\/[0-9a-f-]+\.jpg$/); assert.equal(j.partyCode, undefined, 'party codes stay private');
+  const img = await fetch(j.currentMap.image.splash.replace(/^https?:\/\/[^/]+/, B)); assert.equal(img.status, 200); assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  for (const p of ['', '/tournament', '/live', '/standings', '/bracket', '/schedule', '/player/p1', '/maps']) assert.equal((await g(p + (p ? '?t=gx' : '')))[0], 200, p);
+  assert.equal((await g('/match/nope'))[0], 404); assert.equal((await g('/zzz'))[0], 404);
+  assert.ok(Object.keys((await J('/api/maps'))[1]).includes('Ascent') && (await J('/api/maps'))[1].Ascent.wide.startsWith('/maps/'), 'bundled map art is served first');
+  assert.equal(JSON.stringify(j).includes('discord'), false);
+});
