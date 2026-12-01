@@ -472,3 +472,23 @@ test('substitute requests and player profile edits', async () => {
   await post('/api/me/profile', { k: su.me, agent: 'Notanagent', proof: 'javascript:1' }); const me2 = (await J('/api/me?k=' + su.me))[1]; assert.equal(me2.profile.agent, ''); assert.equal(me2.profile.proof, '');
   assert.equal((await J('/api/admin/profiles', { headers: ADM }))[1][su.me].role, 'Duelist');
 });
+
+test('Groups + playoffs: groups play out, top two advance, playoffs fill in, a champion is crowned', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'public/vt.js'), 'utf8'), ctx = { window: {} }; vm.createContext(ctx); vm.runInContext(src, ctx); const VT = ctx.window.VT;
+  for (const n of [4, 5, 6, 7, 8, 9, 12, 16]) for (let run = 0; run < 20; run++) {
+    const t = { id: 'g', name: 'G', format: 'groups', bo: 1, finalsBo: 3, seeding: 'order', teams: Array.from({ length: n }, (_, i) => ({ id: 't' + i, name: 'T' + i })), players: [], matches: [] };
+    VT.generate(t); assert.equal(VT.fmtOf(t), 'groups'); const G = VT.groupCount(t), gm = t.matches.filter(m => m.br === 'R'), pm = t.matches.filter(m => m.br === 'P');
+    assert.ok(gm.length > 0 && pm.length > 0); assert.ok(pm.filter(m => m.a || m.b).length === 0, 'no playoff teams before the groups finish');
+    // every team in exactly one group, no repeated pairing
+    const grpOf = {}; gm.forEach(m => { for (const x of [m.a, m.b]) { assert.ok(grpOf[x] === undefined || grpOf[x] === m.grp, 'team in two groups'); grpOf[x] = m.grp; } }); assert.equal(Object.keys(grpOf).length, n);
+    const seen = new Set(); gm.forEach(m => { const k = [m.a, m.b].sort().join('|'); assert.ok(!seen.has(k), 'repeat pairing'); seen.add(k); });
+    const play = m => { const w = Math.random() < .5; m.sa = w ? 13 : 5; m.sb = w ? 5 : 13; m.winner = w ? m.a : m.b; VT.recompute(t); };
+    for (const m of gm) { assert.equal(VT.champion(t), null); play(m); }
+    const tabs = VT.tables(t); assert.equal(tabs.length, G); const qual = new Set(tabs.flatMap(x => x.rows.slice(0, 2).map(r => r.team)));
+    const r1 = t.matches.filter(m => m.br === 'P' && m.r === Math.min(...pm.map(x => x.r))); const inR1 = new Set(r1.flatMap(m => [m.a, m.b]).filter(Boolean)); assert.deepEqual([...inR1].sort(), [...qual].sort(), 'exactly the top two of each group advance');
+    for (let guard = 0; guard < 200; guard++) { const m = t.matches.find(x => x.br === 'P' && !x.winner && x.a && x.b); if (!m) break; play(m); }
+    assert.ok(VT.champion(t), `champion n=${n}`); assert.equal(t.matches.filter(m => m.br === 'P' && !m.winner && !m.dead).length, 0);
+    assert.ok(VT.sections(t).length >= G + 1); VT.boOf(t, t.matches.find(m => m.br === 'P' && m.name === 'Final'));
+  }
+  const t3 = { id: 'g', name: 'G', format: 'groups', bo: 1, finalsBo: 1, teams: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }], players: [], matches: [] }; VT.generate(t3); assert.equal(VT.fmtOf(t3), 'single', 'too few teams falls back to single elimination');
+});
