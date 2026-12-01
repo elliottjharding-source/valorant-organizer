@@ -206,5 +206,5 @@ async function go(){ try{
   clearInterval(cdT); const cd=document.getElementById('cd');
   if(cd){const target=tms(t.startDate,t)||tms((nextM(t)||{}).time,t)||0,two=n=>String(n).padStart(2,'0');const tick2=()=>{const s=Math.max(0,Math.floor((target-Date.now())/1000)),h=document.getElementById('cdh'),mi=document.getElementById('cdm'),se=document.getElementById('cds');if(!h)return;h.textContent=target?two(Math.floor(s/3600)):'--';mi.textContent=target?two(Math.floor(s/60)%60):'--';se.textContent=target?two(s%60):'--'};tick2();cdT=setInterval(tick2,1000)}
  }catch(e){console.error(e)} }
-VT.loadMapArt().finally(go); if(!demo){new EventSource('/api/events').addEventListener('update',go);setInterval(go,15000);}
+VT.loadMapArt().finally(go); if(!demo){const es=new EventSource('/api/events');es.addEventListener('update',go);es.onerror=()=>{};setInterval(go,4000);}
 </script></body></html>
