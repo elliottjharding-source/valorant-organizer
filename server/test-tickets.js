@@ -21,9 +21,10 @@ before(async () => {
     if ((x = u.match(/^\/channels\/(\d+)$/)) && m === 'DELETE') { const i = chans.findIndex(q => q.id === x[1]); if (i >= 0) chans.splice(i, 1); return j(200, {}); }
     if ((x = u.match(/^\/channels\/(\d+)\/messages(\?.*)?$/)) && m === 'GET') return j(200, (messages[x[1]] || []).slice().reverse());
     if ((x = u.match(/^\/channels\/(\d+)\/messages$/)) && m === 'POST') { const mm = { id: String(nid++), author: { id: ME, username: 'bot' }, timestamp: 'T', content: body.content || '', embeds: body.embeds || [], components: body.components }; (messages[x[1]] = messages[x[1]] || []).push(mm); return j(200, mm); }
+    if ((x = u.match(/^\/channels\/(\d+)\/messages\/(\d+)$/)) && m === 'PATCH') { const mm = (messages[x[1]] || []).find(q => q.id === x[2]); if (!mm) return j(404, { message: 'Unknown Message', code: 10008 }); Object.assign(mm, { embeds: body.embeds }); return j(200, mm); }
     j(404, { message: 'not mocked: ' + m + ' ' + u });
   }); }).listen(MOCK);
-  srv = spawn('node', [path.join(__dirname, 'server.js')], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DATA_DIR: dir, ADMIN_KEY: KEY, DISCORD_API_BASE: `http://127.0.0.1:${MOCK}`, DISCORD_CLIENT_ID: ME, DISCORD_CLIENT_SECRET: 's', DISCORD_BOT_TOKEN: 't', DISCORD_GUILD_ID: GUILD, DISCORD_PUBLIC_KEY: pkHex, DISCORD_STAFF_ROLE_ID: STAFF, DISCORD_ANNOUNCE_CHANNEL_ID: '777' } });
+  srv = spawn('node', [path.join(__dirname, 'server.js')], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DATA_DIR: dir, ADMIN_KEY: KEY, DISCORD_API_BASE: `http://127.0.0.1:${MOCK}`, DISCORD_CLIENT_ID: ME, DISCORD_CLIENT_SECRET: 's', DISCORD_BOT_TOKEN: 't', DISCORD_GUILD_ID: GUILD, DISCORD_PUBLIC_KEY: pkHex, DISCORD_STAFF_ROLE_ID: STAFF, DISCORD_ANNOUNCE_CHANNEL_ID: '777', DISCORD_LIVE_DEBOUNCE_MS: '150', PUBLIC_URL: 'https://site.example' } });
   for (let i = 0; i < 40; i++) { try { await fetch(B + '/healthz'); return; } catch { await sleep(100); } }
   throw new Error('server did not start');
 });
@@ -91,7 +92,7 @@ test('match reminders post once, 15 minutes before; pick\'em leaderboard can be 
   assert.equal((await fetch(B + '/api/admin/store', { method: 'PUT', headers: H, body: JSON.stringify(data) })).status, 200);
   const before = (messages['777'] || []).length;
   await fetch(B + '/api/admin/discord/remind-now', { method: 'POST', headers: H, body: '{}' });
-  const after = (messages['777'] || []).slice(before); assert.equal(after.length, 1, 'one reminder for the match that starts soon'); assert.match(after[0].content, /Alpha vs Bravo/); assert.match(after[0].content, /<t:\d+:R>/);
+  const after = (messages['777'] || []).slice(before); assert.equal(after.length, 1, 'one reminder for the match that starts soon'); assert.match(after[0].embeds[0].title, /Alpha vs Bravo/); assert.match(after[0].embeds[0].description, /<t:\d+:R>/);
   await fetch(B + '/api/admin/discord/remind-now', { method: 'POST', headers: H, body: '{}' });
   assert.equal((messages['777'] || []).length, before + 1, 'never reminded twice');
   // pick'em leaderboard
@@ -101,4 +102,28 @@ test('match reminders post once, 15 minutes before; pick\'em leaderboard can be 
   await fetch(B + '/api/pickem', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tid: 'tp', name: 'Zed', picks: { k1: 'a' } }) });
   assert.equal((await fetch(B + '/api/admin/pickem-post', { method: 'POST', headers: H, body: JSON.stringify({ tid: 'tp' }) })).status, 200);
   const last = messages['777'][messages['777'].length - 1]; assert.match(last.content, /Pick'em leaderboard/); assert.match(last.content, /Zed/);
+});
+
+test('Discord: result embeds, live board and slash-command answers', async () => {
+  const ADMIN = { ...H }, put = (tournaments) => fetch(B + '/api/state', { method: 'PUT', headers: ADMIN, body: JSON.stringify({ tournaments }) });
+  const mk = (extra = {}) => ({ id: 'dx', name: 'Embed Cup', tz: 'UTC', stream: 'https://twitch.tv/x', teams: [{ id: 'a', name: 'Alpha', color: '#4aa8ff' }, { id: 'b', name: 'Bravo', color: '#ff4655' }, { id: 'c', name: 'Cobra' }, { id: 'd', name: 'Delta' }],
+    players: [{ id: 'p1', riotId: 'Ann#OCE', teamId: 'a', rank: 'Gold', role: 'Flex' }, { id: 'p2', riotId: 'Bob#OCE', teamId: 'b' }],
+    matches: [{ id: 'e1', r: 0, i: 0, a: 'a', b: 'b', sa: 2, sb: 1, winner: 'a', cur: { map: 'Ascent' }, stats: { p1: { agent: 'Jett', k: 22, d: 9, a: 3, acs: 300 }, p2: { agent: 'Sova', k: 10, d: 14, a: 5, acs: 180 } } }, { id: 'e2', r: 0, i: 1, a: 'c', b: 'd', time: '2099-01-01T10:00', ...extra }] });
+  const count = () => (messages['777'] || []).length, sleep2 = ms => new Promise(r => setTimeout(r, ms));
+  await put([mk()]); await sleep2(400); const baseline = count(); // first publish only records what already finished
+  await put([mk({ sa: 0, sb: 0 }), ]); await sleep2(300); assert.equal(count(), baseline, 'existing results are not re-announced');
+  await put([{ ...mk(), matches: [...mk().matches.slice(0, 1), { id: 'e2', r: 0, i: 1, a: 'c', b: 'd', sa: 2, sb: 0, winner: 'c', time: '2099-01-01T10:00' }] }]); await sleep2(500);
+  const posted = (messages['777'] || []).slice(baseline).filter(x => (x.embeds || []).some(e => /Cobra 2–0 Delta/.test(e.title || ''))); assert.equal(posted.length, 1, 'a new result posts one embed');
+  assert.match(posted[0].components[0].components[0].url, /^https:\/\/site\.example\/recap\.html\?t=dx&m=e2$/);
+  await put([{ ...mk(), matches: [...mk().matches.slice(0, 1), { id: 'e2', r: 0, i: 1, a: 'c', b: 'd', sa: 2, sb: 0, winner: 'c' }] }]); await sleep2(300);
+  assert.equal((messages['777'] || []).filter(x => (x.embeds || []).some(e => /Cobra 2–0 Delta/.test(e.title || ''))).length, 1, 'never announced twice');
+  // live board: created when a match goes live, then edited in place
+  const live = (ra, rb) => put([{ ...mk(), matches: [mk().matches[0], { id: 'e2', r: 0, i: 1, a: 'c', b: 'd', live: true, sa: 0, sb: 0, cur: { map: 'Bind', ra, rb } }] }]);
+  const before = count(); await live(3, 2); await sleep2(500); const boards = (messages['777'] || []).slice(before).filter(x => (x.embeds || []).some(e => /live board/.test(e.title || ''))); assert.equal(boards.length, 1);
+  await live(7, 5); await sleep2(500); assert.equal((messages['777'] || []).slice(before).filter(x => (x.embeds || []).some(e => /live board/.test(e.title || ''))).length, 1, 'edited, not re-posted'); assert.match(JSON.stringify(boards[0].embeds), /7 – 5/);
+  // slash commands
+  const cmd = async name => (await send({ type: 2, member: member('u9', 'Ann'), data: { name } }))[1].data;
+  let d = await cmd('schedule'); assert.match(d.embeds[0].title, /upcoming/); d = await cmd('results'); assert.match(d.embeds[0].description, /Alpha 2–1 Bravo/);
+  d = await cmd('standings'); assert.match(d.embeds[0].description || d.embeds[0].title, /bracket|Embed Cup/);
+  d = await cmd('stats'); assert.equal(d.flags, 64); assert.match(JSON.stringify(d.embeds[0]), /No stats yet|Verify/);
 });

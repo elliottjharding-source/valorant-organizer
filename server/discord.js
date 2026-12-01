@@ -40,7 +40,7 @@ async function bot(method, p, body) {
   }
 }
 
-function createDiscord({ dataDir, adminFile, secret, vetoEntry, VT }) {
+function createDiscord({ dataDir, adminFile, secret, vetoEntry, VT, getDb, getMapArt }) {
   const FILE = path.join(dataDir, 'discord.json');
   let store = { invite: '', teams: {}, setup: null, templateUrl: '' };
   try { store = Object.assign(store, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch {}
@@ -73,7 +73,11 @@ function createDiscord({ dataDir, adminFile, secret, vetoEntry, VT }) {
     { name: 'verify', description: 'Link your Discord to your tournament signup', type: 1 },
     { name: 'invite', description: 'Get the server invite link to share', type: 1 },
     { name: 'team', description: 'Your team, next match and party code', type: 1 },
-    { name: 'ticket', description: 'Open a private support ticket with the organisers', type: 1 }
+    { name: 'ticket', description: 'Open a private support ticket with the organisers', type: 1 },
+    { name: 'schedule', description: 'Upcoming matches', type: 1 },
+    { name: 'standings', description: 'Current standings / group tables', type: 1 },
+    { name: 'results', description: 'Latest results', type: 1 },
+    { name: 'stats', description: 'Your stats this season', type: 1 }
   ];
   function findPlayer(discordId) {
     for (const t of organizer().list || []) { const p = (t.players || []).find(x => x.discordId === discordId); if (p) return { t, p }; }
@@ -321,6 +325,69 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
     return out;
   }
 
+  // ---- rich embeds: results, live board, slash-command answers (public tournament data, so they match the site) ----
+  const pubT = () => { const db = getDb ? getDb() : { tournaments: [] }; return (db.tournaments || []).find(x => !x.archived) || (db.tournaments || [])[0] || null; };
+  const tmOf = (t, id) => (t.teams || []).find(x => x.id === id) || {};
+  const colorOf = (t, id) => (/^#[0-9a-f]{6}$/i.test(tmOf(t, id).color || '') ? parseInt(tmOf(t, id).color.slice(1), 16) : 0xff4655);
+  const absUrl = u => (!u ? '' : /^https?:/.test(u) ? u : publicBase() ? publicBase() + u : '');
+  async function mapImage(name) { try { if (!name || !getMapArt) return ''; const a = (await getMapArt())[name]; return a ? absUrl(a.wide || a.splash) : ''; } catch { return ''; } }
+  const when = (t, m) => { const at = m.time && VT ? VT.parseTz(m.time, VT.okTz(t.tz || VT.DEF_TZ)) : NaN; return isNaN(at) ? 0 : Math.floor(at / 1000); };
+  const resSeen = () => (store.res = store.res || {});
+  async function announceResult(t, m) {
+    const A = tname(t, m.a), B = tname(t, m.b), bo = VT.boOf(t, m), ps = (t.players || []).filter(p => m.stats && m.stats[p.id] && (p.teamId === m.a || p.teamId === m.b)).sort((x, y) => (+m.stats[y.id].acs || 0) - (+m.stats[x.id].acs || 0)), mv = ps[0], base = publicBase();
+    const fields = []; if (mv) { const s = m.stats[mv.id]; fields.push({ name: '⭐ MVP', value: `**${String(mv.riotId).split('#')[0]}** (${tname(t, mv.teamId)}) · ${s.agent || ''} ${s.k || 0}/${s.d || 0}/${s.a || 0} · ${s.acs || '–'} ACS`, inline: false }); }
+    const map = m.cur && m.cur.map; if (map) fields.push({ name: '🗺 Map', value: map, inline: true });
+    const emb = { title: `✅ ${A} ${m.sa}–${m.sb} ${B}`, description: `**${tname(t, m.winner)}** win · ${VT.mname(t, m)} · BO${bo}`, color: colorOf(t, m.winner), fields, footer: { text: t.name }, timestamp: new Date().toISOString() };
+    const img = await mapImage(map); if (img) emb.thumbnail = { url: img };
+    const ch = await announceChannelId();
+    await bot('POST', `/channels/${ch}/messages`, { embeds: [emb], components: base ? [linkRow([['🖼 Recap', `${base}/recap.html?t=${encodeURIComponent(t.id)}&m=${encodeURIComponent(m.id)}`], ['Bracket', base + '/']])] : [], allowed_mentions: { parse: [] } });
+  }
+  let lbTimer = null;
+  async function updateLiveBoard() {
+    const t = pubT(); if (!enabled() || !VT || !t) return;
+    const live = (t.matches || []).filter(m => m.live && m.a && m.b && !m.winner);
+    if (!live.length && !(store.live && store.live.msg)) return; // only start a board once something goes live
+    const fields = live.map(m => { const c = m.cur || {}, hasR = c.ra !== '' && c.ra != null; return { name: `🔴 ${tname(t, m.a)} vs ${tname(t, m.b)}`, value: `**${hasR ? c.ra : m.sa} – ${hasR ? c.rb : m.sb}**${c.map ? ' · ' + c.map : ''} · ${VT.mname(t, m)}${hasR ? ` · series ${m.sa || 0}–${m.sb || 0}` : ''}${t.stream ? `\n[Watch live](${t.stream})` : ''}`, inline: false }; });
+    let desc = ''; if (!live.length) { const nx = (t.matches || []).filter(m => m.a && m.b && !m.winner && !m.live && m.time).sort((x, y) => when(t, x) - when(t, y))[0]; desc = nx ? `No match live right now.\nNext: **${tname(t, nx.a)} vs ${tname(t, nx.b)}** <t:${when(t, nx)}:R>` : 'No match live right now.'; }
+    const emb = { title: `📺 ${t.name}: live board`, color: 0xff4655, description: desc, fields, footer: { text: 'Updates automatically' } }, hash = JSON.stringify([desc, fields]);
+    if (store.live && store.live.hash === hash) return;
+    const ch = (store.setup && store.setup.channels && store.setup.channels['match-links']) || await announceChannelId();
+    if (store.live && store.live.ch === ch && store.live.msg) { try { await bot('PATCH', `/channels/${ch}/messages/${store.live.msg}`, { embeds: [emb] }); store.live.hash = hash; save(); return; } catch (e) { if (!/404|10008/.test(e.message)) throw e; } }
+    const msg = await bot('POST', `/channels/${ch}/messages`, { embeds: [emb], allowed_mentions: { parse: [] } }); store.live = { ch, msg: msg.id, hash }; save();
+  }
+  // called by the server after every published state change
+  async function onState(tournaments) {
+    if (!enabled() || !VT) return;
+    try {
+      const seeded = !!store.resSeeded;
+      for (const t of tournaments || []) for (const m of t.matches || []) { if (!m.winner || m.bye || !m.a || !m.b || resSeen()[m.id]) continue; resSeen()[m.id] = Date.now(); if (seeded) { try { await announceResult(t, m); } catch {} } }
+      if (!seeded) store.resSeeded = true; save();
+    } catch {}
+    clearTimeout(lbTimer); lbTimer = setTimeout(() => updateLiveBoard().catch(() => {}), +E.DISCORD_LIVE_DEBOUNCE_MS || 4000); if (lbTimer.unref) lbTimer.unref();
+  }
+  // ---- slash-command answers ----
+  const embedReply = (h, embeds) => h.json(200, { type: 4, data: { embeds, allowed_mentions: { parse: [] } } });
+  function cmdSchedule() {
+    const t = pubT(); if (!t) return { title: 'No tournament yet', color: 0xff4655 };
+    const l = (t.matches || []).filter(m => m.a && m.b && !m.winner && !m.bye).sort((x, y) => (when(t, x) || 9e12) - (when(t, y) || 9e12)).slice(0, 8);
+    return { title: `🗓 ${t.name}: upcoming`, color: 0xff4655, description: l.length ? l.map(m => `${m.live ? '🔴' : '▫️'} **${tname(t, m.a)} vs ${tname(t, m.b)}** · ${VT.mname(t, m)}${when(t, m) ? ` · <t:${when(t, m)}:f> (<t:${when(t, m)}:R>)` : ''}`).join('\n') : 'No upcoming matches.' };
+  }
+  function cmdStandings() {
+    const t = pubT(); if (!t || !VT.hasTable(t)) return { title: t ? `${t.name}` : 'No tournament yet', color: 0xff4655, description: t ? 'This format is a bracket, so there are no standings tables. Use the site for the bracket.' : '' };
+    const tabs = VT.tables(t); return { title: `📊 ${t.name}: standings`, color: 0xff4655, fields: tabs.slice(0, 6).map(tb => ({ name: tb.title, value: '```\n' + tb.rows.slice(0, 12).map((r, i) => `${String(i + 1).padStart(2)} ${r.name.slice(0, 18).padEnd(18)} ${r.w}-${r.l}  ${r.pf - r.pa >= 0 ? '+' : ''}${r.pf - r.pa}`).join('\n') + '\n```' })) };
+  }
+  function cmdResults() {
+    const t = pubT(); if (!t) return { title: 'No tournament yet', color: 0xff4655 };
+    const l = (t.matches || []).filter(m => m.winner && !m.bye && m.a && m.b).slice(-8).reverse();
+    return { title: `✅ ${t.name}: latest results`, color: 0x3ddc97, description: l.length ? l.map(m => `**${tname(t, m.a)} ${m.sa}–${m.sb} ${tname(t, m.b)}** · ${VT.mname(t, m)}`).join('\n') : 'No results yet.' };
+  }
+  function cmdStats(discordId) {
+    const f = findPlayer(discordId), t = pubT(); if (!f) return { title: 'No stats yet', color: 0xff4655, description: 'Verify with **/verify** and sign up on the site first.' };
+    const o = t && VT.playerStats(t).find(x => String(x.p.riotId).toLowerCase() === String(f.p.riotId).toLowerCase());
+    if (!o || !o.matches) return { title: f.p.riotId, color: 0xff4655, description: 'No recorded maps yet. Stats appear after your matches.' };
+    const top = Object.entries(o.agents).sort((a, b) => b[1] - a[1])[0];
+    return { title: `📈 ${f.p.riotId}`, color: 0xff4655, fields: [{ name: 'Maps', value: String(o.matches), inline: true }, { name: 'Record', value: `${o.w}–${o.l}`, inline: true }, { name: 'K/D', value: o.d ? (o.k / o.d).toFixed(2) : String(o.k), inline: true }, { name: 'Avg ACS', value: o.acsN ? String(Math.round(o.acsSum / o.acsN)) : '–', inline: true }, { name: 'Top agent', value: top ? top[0] : '–', inline: true }], footer: { text: t.name } };
+  }
   // ---- match reminders: 15 minutes before a scheduled match, post in the announce channel (team roles pinged) and DM both captains ----
   const reminded = () => (store.reminded = store.reminded || {});
   async function remindTick() {
@@ -330,7 +397,7 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
       const at = VT.parseTz(m.time, VT.okTz(t.tz || VT.DEF_TZ)); if (isNaN(at) || at - now > LEAD || at - now < -10 * 60e3) continue;
       reminded()[m.id] = now; save();
       const A = tname(t, m.a), B = tname(t, m.b), ts = Math.floor(at / 1000), rec = k => store.teams[t.id] && store.teams[t.id].teams[k], ping = [m.a, m.b].map(k => rec(k) && rec(k).role).filter(Boolean);
-      try { const ch = await announceChannelId(); await bot('POST', `/channels/${ch}/messages`, { content: `⏰ **${A} vs ${B}** starts <t:${ts}:R> (<t:${ts}:t>)${ping.length ? '\n' + ping.map(r => `<@&${r}>`).join(' ') : ''}\nCaptains: be ready to veto and share the party code.`, allowed_mentions: { roles: ping } }); } catch {}
+      try { const ch = await announceChannelId(); await bot('POST', `/channels/${ch}/messages`, { content: ping.length ? ping.map(r => `<@&${r}>`).join(' ') : undefined, embeds: [{ title: `⏰ ${A} vs ${B}`, description: `Starts <t:${ts}:R> (<t:${ts}:t>)\nCaptains: be ready to veto and share the party code.`, color: 0xf5b942, footer: { text: t.name } }], allowed_mentions: { roles: ping } }); } catch {}
       for (const k of [m.a, m.b]) { const cap = captainOf(t, k); if (cap && cap.p && cap.p.discordId) { try { await dm(cap.p.discordId, `⏰ **Your match starts <t:${ts}:R>:** ${A} vs ${B}. Get your team ready.`); } catch {} } }
     }
   }
@@ -390,6 +457,10 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
         try { return reply(await openTicket(i, uid, uname, v.subject.slice(0, 80), v.details.slice(0, 1000))), true; } catch (e) { return reply('Could not open a ticket: ' + e.message), true; }
       }
       if (name === 'ticket') return h.json(200, ticketModal()), true;
+      if (name === 'schedule') return embedReply(h, [cmdSchedule()]), true;
+      if (name === 'standings') return embedReply(h, [cmdStandings()]), true;
+      if (name === 'results') return embedReply(h, [cmdResults()]), true;
+      if (name === 'stats') return h.json(200, { type: 4, data: { flags: 64, embeds: [cmdStats(uid)] } }), true;
       if (name === 'verify') return reply('Verify your Discord and sign up here:', [{ type: 1, components: [{ type: 2, style: 5, label: 'Verify with Discord', url: site + '/auth/discord' }, { type: 2, style: 5, label: 'Tournament site', url: site + '/' }] }]), true;
       if (name === 'invite') { let inv = store.invite; if (!inv) { try { inv = await makeInvite(); } catch (e) { return reply('Could not create an invite: ' + e.message), true; } } return reply('Share this invite: ' + inv), true; }
       if (name === 'team') return reply(teamInfo(uid)), true;
@@ -420,6 +491,6 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
     }
     return false;
   }
-  return { handle, remindTick, announce: text => announceText(text), verifiedUser, enabled, announceDone, announceCode, inviteUrl: () => store.invite || '' };
+  return { handle, onState, remindTick, announce: text => announceText(text), verifiedUser, enabled, announceDone, announceCode, inviteUrl: () => store.invite || '' };
 }
 module.exports = { createDiscord };

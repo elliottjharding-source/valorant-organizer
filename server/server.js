@@ -135,7 +135,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
     return null;
   }
   let veto = null;
-  const discord = createDiscord({ dataDir, adminFile: ADMIN_FILE, secret: crypto.createHash('sha256').update('discord:' + key).digest('hex'), vetoEntry: mid => veto && veto.get(mid), VT: VTs });
+  const discord = createDiscord({ dataDir, adminFile: ADMIN_FILE, secret: crypto.createHash('sha256').update('discord:' + key).digest('hex'), vetoEntry: mid => veto && veto.get(mid), VT: VTs, getDb: () => db, getMapArt });
   const graphics = VTs ? createGraphics({ getDb: () => db, VT: VTs, getMapArt }) : null;
   veto = createVeto({ dataDir, getDb: () => db, persist: () => persist(), broadcast: () => broadcast(), onDone: e => discord.announceDone(e), onCode: e => discord.announceCode(e) });
 
@@ -207,7 +207,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/healthz') return json(200, { ok: true });
       if (p === '/api/state' && req.method === 'GET') return json(200, { tournaments: db.tournaments, signupCounts: Object.fromEntries(db.tournaments.map(t => [t.id, db.signups.filter(s => s.tid === t.id).length])) });
       if (p === '/api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': ok\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
-      if (p === '/api/state' && req.method === 'PUT') { if (!admin()) return; db.tournaments = sanitize(JSON.parse(await readBody(req, 8e6)), mkLogo); veto.overlay(db.tournaments); persist(); broadcast(); return json(200, { ok: true }); }
+      if (p === '/api/state' && req.method === 'PUT') { if (!admin()) return; db.tournaments = sanitize(JSON.parse(await readBody(req, 8e6)), mkLogo); veto.overlay(db.tournaments); persist(); broadcast(); try { discord.onState(db.tournaments); } catch {} return json(200, { ok: true }); }
       // Pick'em: visitors predict match winners (locks when a match starts), leaderboard by correct picks
       if (p === '/api/pickem' && (req.method === 'GET' || req.method === 'POST')) {
         const isPost = req.method === 'POST', b = isPost ? JSON.parse(await readBody(req, 20e3)) : {}, q = new URL(req.url, 'http://x').searchParams;
