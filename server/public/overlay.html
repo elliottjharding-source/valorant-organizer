@@ -132,8 +132,9 @@ const lastDone=t=>[...t.matches].reverse().find(x=>x.winner&&!x.bye);
 function featured(t,sc){const id=Q.get('m')||t.featured;let m=id&&t.matches.find(x=>x.id===id);if(m)return m;
   if(sc==='summary')return lastDone(t)||t.matches.find(x=>x.live)||null;
   if(sc==='veto')return t.matches.find(x=>x.live&&x.veto)||t.matches.find(x=>!x.winner&&x.veto&&x.a&&x.b)||[...t.matches].reverse().find(x=>x.veto)||null;
-  return t.matches.find(x=>x.live)||nextM(t)||lastDone(t)||null}
-function autoScene(t,m){ if(!m)return 'starting'; if(m.live)return 'live'; if(m.veto&&m.veto.steps.some(s=>!s.map)&&m.veto.steps.some(s=>s.map))return 'veto'; if(m.winner&&!m.bye)return 'summary'; return 'matchup'; }
+  return t.matches.find(x=>x.live)||t.matches.find(vetoOpen)||nextM(t)||lastDone(t)||null}
+const vetoOpen=m=>!!(m&&!m.winner&&!m.bye&&m.a&&m.b&&m.veto&&m.veto.steps&&m.veto.steps.some(s=>!s.map||(s.act!=='ban'&&!s.side)));
+function autoScene(t,m){ if(!m)return 'starting'; if(m.live)return 'live'; if(vetoOpen(m))return 'veto'; if(m.winner&&!m.bye)return 'summary'; return 'matchup'; }
 function sideOf(t,m){const c=m.cur;if(!m.veto||!c||!c.map)return null;const s=m.veto.steps.find(x=>x.map===c.map);if(!s||!s.side||!s.sideTeam)return null;
   const r=(+c.ra||0)+(+c.rb||0)+1,startAtk=s.side==='Attack'?s.sideTeam:(s.sideTeam==='a'?'b':'a');
   const sw=r<=12?false:r<=24?true:((r-25)%2===1);const atk=sw?(startAtk==='a'?'b':'a'):startAtk;return {a:atk==='a'?'ATK':'DEF',b:atk==='b'?'ATK':'DEF'}}

@@ -38,7 +38,7 @@ async function cvNotify(mid) {
 async function syncVetos() {
   try {
     vetoStore = await api('/api/admin/vetos'); let changed = false;
-    for (const t of S.list) for (const m of t.matches) { const e = vetoStore[m.id]; if (!e) continue; const v = { pool: e.pool, steps: e.steps.map(x => ({ ...x })) }; if (JSON.stringify(m.veto) !== JSON.stringify(v)) { m.veto = v; changed = true; } }
+    for (const t of S.list) for (const m of t.matches) { const e = vetoStore[m.id]; if (!e || m.manualVeto) continue; const v = { pool: e.pool, steps: e.steps.map(x => ({ ...x })) }; if (JSON.stringify(m.veto) !== JSON.stringify(v)) { m.veto = v; changed = true; } }
     if (changed || (S.tab === 'matches') ) { const a = document.activeElement; if (!(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) render(); }
   } catch {}
 }
@@ -248,7 +248,7 @@ async function apTournament(t, a) {
   // 5 · captain veto
   if (a.veto && t.pool.length >= 3) {
     for (const m of t.matches.filter(x => !x.bye && x.a && x.b && !x.winner && !x.live)) {
-      if (vetoStore[m.id] || (m.time && pt(m.time, t) > Date.now() + (+a.lead || 30) * 60000)) continue;
+      if (vetoStore[m.id] || m.manualVeto || m.veto || (m.time && pt(m.time, t) > Date.now() + (+a.lead || 30) * 60000)) continue;
       try {
         await flush(); const e = await api('/api/admin/veto/open', { method: 'POST', body: JSON.stringify({ mid: m.id, tid: t.id, pool: t.pool, steps: vetoPlan(t.pool.length, boOf(t, m)) }) }); vetoStore[m.id] = e;
         apLog(t, `Opened map veto: ${nm(m, 'a')} vs ${nm(m, 'b')}`); changed = true;
@@ -632,11 +632,11 @@ const actions = {
     const was = m.live; m.sa = sa; m.sb = sb; m.live = false; m.winner = sa > sb ? m.a : m.b; recompute(t); render(); if (was) obsAuto('end'); },
   forfeit: d => { const t = cur(), m = M(d.id); if (!confirm('Record a forfeit win for ' + label(t, m, d.w) + '?')) return; m.ff = true; m.live = false; m.sa = d.w === 'a' ? 'FF' : 0; m.sb = d.w === 'b' ? 'FF' : 0; m.winner = m[d.w]; recompute(t); render(); },
   clearResult: d => { const t = cur(), m = M(d.id); m.ff = false; m.winner = null; m.live = false; m.sa = m.sb = ''; recompute(t); render(); },
-  vetoStart: d => { const t = cur(), m = M(d.id), pool = t.pool.slice(); m.veto = { pool, steps: vetoPlan(pool.length, boOf(t, m)) }; autoDecider(m.veto); render(); },
+  vetoStart: d => { const t = cur(), m = M(d.id), pool = t.pool.slice(); m.veto = { pool, steps: vetoPlan(pool.length, boOf(t, m)) }; m.manualVeto = true; autoDecider(m.veto); render(); },
   vetoMap: d => { const v = M(d.id).veto, i = curStep(v); if (i < 0) return; v.steps[i].map = d.map; autoDecider(v); render(); },
   vetoSide: d => { const s = M(d.id).veto.steps[+d.i]; s.sideTeam = d.team; s.side = d.side; render(); },
   vetoUndo: d => { const v = M(d.id).veto; for (let i = v.steps.length - 1; i >= 0; i--) if (v.steps[i].map) { const s = v.steps[i]; s.map = null; s.side = null; if (s.act === 'decider') s.sideTeam = null; break; } render(); },
-  vetoReset: d => { const m = M(d.id); m.veto = null; render(); },
+  vetoReset: d => { const m = M(d.id); m.veto = null; m.manualVeto = false; render(); },
   addMap: () => { const n = $('#nm').value.trim(); if (!n) return; if (!S.allMaps.includes(n)) S.allMaps.push(n); const t = cur(); if (!t.pool.includes(n)) t.pool.push(n); render(); },
   addOfficial: () => { const art = VT.mapArt(); Object.keys(art).filter(n => art[n].std && !S.allMaps.includes(n)).forEach(n => S.allMaps.push(n)); S.allMaps.sort(); render(); toast('Official maps added. Click them to put them in the pool.'); },
   defaultPool: () => { cur().pool = DEFAULT_POOL.slice(); render(); },
