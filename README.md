@@ -99,3 +99,4 @@ All server state lives in `DATA_DIR` (tournaments, signups, Discord links, daily
 - **Hall of Fame**: once any tournament has a champion, a "🏆 Hall of Fame" tab lists every past champion (roster + top awards) with a link to that tournament.
 - **Map pictures bundled**: the 13 standard maps ship with the site (`server/public/maps/`), so map art always loads (no hotlinking); newer maps are still picked up from valorant-api.com.
 - **Graphics API**: public, CORS-enabled JSON for overlays and graphics tools: `/api/graphics` (index), `/tournament`, `/live`, `/match/{id}`, `/standings`, `/bracket`, `/schedule`, `/player/{id}`, `/maps`, all with absolute image URLs (map art, player cards, logos). Docs page: `/graphics-api.html`.
+- **Overlay art (made in Canva)**: full-screen scenes use `/art/bg-main.jpg` (starting soon, BRB, bracket, standings…) and `/art/bg-versus.jpg` (matchup, lineups, result). Swap those two 1920×1080 files to re-skin every scene.

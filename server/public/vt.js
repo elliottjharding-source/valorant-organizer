@@ -14,7 +14,7 @@
   let ART = {};
   const loadMapArt = () => fetch('/api/maps').then(r => r.json()).then(d => { ART = d || {}; return ART; }).catch(() => ART);
   // CSS background: official art when available (kind: splash | wide | tall), gradient underneath as fallback
-  const mapBg = (n, kind = 'splash') => { const a = ART[n], u = a && a[kind]; return u && /^https:\/\/[^\s"'()<>]+$/.test(u) ? `url(${u}) center/cover no-repeat,${mapGrad(n)}` : mapGrad(n); };
+  const mapBg = (n, kind = 'splash') => { const a = ART[n], u = a && a[kind]; return u && /^(https:\/\/|\/maps\/)[^\s"'()<>]+$/.test(u) ? `url(${u}) center/cover no-repeat,${mapGrad(n)}` : mapGrad(n); };
   const mapSites = n => (MAPS[n] ? MAPS[n].s : 2);
   const rankPill = r => `<span class="pill rk-${E(String(r || 'Unranked').toLowerCase())}">${E(r || 'Unranked')}</span>`;
   const rolePill = r => `<span class="pill role-${E(String(r || 'Flex').toLowerCase())}">${E(r || 'Flex')}</span>`;
