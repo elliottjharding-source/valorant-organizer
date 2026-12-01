@@ -3,7 +3,7 @@
 <style>
 :root{--a:#4aa8ff;--b:#ff4655;--navy:#0b1620;--panel:#101e2bf2;--mut:#8fa3b5}
 html,body{margin:0;width:1920px;height:1080px;background:transparent;font-family:"Bahnschrift","Segoe UI",Roboto,Arial,sans-serif;color:#fff;overflow:hidden}
-.fade{animation:in .45s ease both}@keyframes in{from{opacity:0;translate:0 -14px}to{opacity:1;translate:0 0}}
+.fade{animation:in .45s ease both}#stage.still .fade,#stage.still .st1>*,#stage.still .fade *{animation:none!important}@keyframes in{from{opacity:0;translate:0 -14px}to{opacity:1;translate:0 0}}
 .hide{display:none!important}
 .abs{position:absolute}
 /* full-screen backdrop scenes */
@@ -192,13 +192,16 @@ const S={
  thanks(t){return `<div class="full st1 fade">${fh(t,'Thank you')}<div class="kick">${E(t.name)}</div><div class="big">Thanks for watching</div><div class="sub">See you next time</div></div>`}
 };
 let cdT=null;
+const LAST={html:null,sc:null};
 async function go(){ try{
   const d=demo?DEMO:await (await fetch('/api/state')).json(), t=d.tournaments.find(x=>x.id===Q.get('t'))||d.tournaments[0];
   const stage=document.getElementById('stage'),tag=document.getElementById('tag'),tick=document.getElementById('tick'),cast=document.getElementById('cast');
   if(!t){stage.innerHTML='';return}
   let sc=mode==='program'?(t.scene||'auto'):mode; const m0=featured(t,'auto'); if(sc==='auto')sc=autoScene(t,m0); const m=featured(t,sc);
   if(mode==='scorebug')sc='live';
-  const fn=S[sc]||S.starting; stage.innerHTML=fn(t,m)||'';
+  const fn=S[sc]||S.starting, html=fn(t,m)||'';
+  // only touch the DOM when something changed, and don't replay the entrance animation for updates inside the same scene (that was the flicker)
+  if(html!==LAST.html){stage.classList.toggle('still',sc===LAST.sc);stage.innerHTML=html;LAST.html=html}LAST.sc=sc;
   const full=/class="full/.test(stage.innerHTML), over=!full&&['live','veto','stats','player','wincon'].includes(sc);
   tag.textContent=t.name; tag.classList.toggle('hide',!(mode==='program'||mode==='auto')||sc==='live'&&false||full);
   const tk=t.ticker||(t.news||[]).slice(0,3).map(n=>n.title).join('  ·  ');tick.innerHTML=tk?`<span>${E(tk)}</span>`:''; tick.classList.toggle('hide',!tk||!(mode==='program'||mode==='auto'));
