@@ -132,7 +132,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
     return null;
   }
   let veto = null;
-  const discord = createDiscord({ dataDir, adminFile: ADMIN_FILE, secret: crypto.createHash('sha256').update('discord:' + key).digest('hex'), vetoEntry: mid => veto && veto.get(mid) });
+  const discord = createDiscord({ dataDir, adminFile: ADMIN_FILE, secret: crypto.createHash('sha256').update('discord:' + key).digest('hex'), vetoEntry: mid => veto && veto.get(mid), VT: VTs });
   const graphics = VTs ? createGraphics({ getDb: () => db, VT: VTs, getMapArt }) : null;
   veto = createVeto({ dataDir, getDb: () => db, persist: () => persist(), broadcast: () => broadcast(), onDone: e => discord.announceDone(e), onCode: e => discord.announceCode(e) });
 
@@ -179,6 +179,12 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/api/admin/info' && req.method === 'GET') { if (!admin()) return; const pt = server.address().port; return json(200, { port: pt, urls: lanAddresses().map(a => `http://${a}:${pt}`) }); }
       if (await discord.handle(req, res, p, { json, readBody, admin })) return;
       if (await veto.handle(req, res, p, { json, readBody, admin, over, ip })) return;
+      if (p === '/api/admin/pickem-post' && req.method === 'POST') {
+        if (!admin()) return; const b = JSON.parse(await readBody(req, 1e3)), t = db.tournaments.find(x => x.id === b.tid) || db.tournaments[0]; if (!t) return json(404, { error: 'No tournament.' });
+        const st = (db.pickem || {})[t.id] || {}, rows = Object.values(st).map(e => { let pts = 0, n = 0; for (const m of t.matches) if (m.winner && !m.bye && e.picks[m.id]) { n++; if (e.picks[m.id] === m.winner) pts++; } return { name: e.name, pts, n }; }).sort((x, y) => y.pts - x.pts || y.n - x.n).slice(0, 10);
+        if (!rows.length) return json(400, { error: 'No pick\'em entries yet.' });
+        try { await discord.announce(`🔮 **${t.name} Pick'em leaderboard**\n${rows.map((r, i) => `${['🥇', '🥈', '🥉'][i] || (i + 1) + '.'} **${r.name}** — ${r.pts}/${r.n}`).join('\n')}\nMake your picks: ${(process.env.PUBLIC_URL || '').replace(/\/+$/, '') || `${(req.headers['x-forwarded-proto'] || 'http').split(',')[0]}://${req.headers.host}`}/`); return json(200, { ok: true }); } catch (e) { return json(502, { error: e.message }); }
+      }
       if (graphics && await graphics.handle(req, res, p, { json }, (process.env.PUBLIC_URL || '').replace(/\/+$/, '') || `${(req.headers['x-forwarded-proto'] || 'http').split(',')[0]}://${req.headers.host}`)) return;
       if (p === '/api/cards' && req.method === 'GET') { const d = await getCards(); res.setHeader('Cache-Control', 'public, max-age=3600'); return json(200, d); }
       { const cm = p.match(/^\/api\/card\/([0-9a-fA-F-]{36})\/(small|wide|large)\.png$/);

@@ -82,3 +82,23 @@ test('ticket panel is posted with an Open button and remembered', async () => {
 test('a closed ticket frees the slot: the person can open another', async () => {
   const [, r] = await send(modal('u1', 'Ann Lee', 'Fourth one')); assert.match(r.data.content, /Your ticket is open/);
 });
+
+test('match reminders post once, 15 minutes before; pick\'em leaderboard can be posted', async () => {
+  const soon = new Date(Date.now() + 10 * 60e3), pad = n => String(n).padStart(2, '0');
+  // wall-clock time in the tournament zone (UTC here to keep the test simple)
+  const wall = d => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  const data = { list: [{ id: 'tr', name: 'Remind Cup', tz: 'UTC', teams: [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Bravo' }], players: [], matches: [{ id: 'r1', r: 0, i: 0, a: 'a', b: 'b', time: wall(soon) }, { id: 'r2', r: 0, i: 1, a: 'a', b: 'b', time: wall(new Date(Date.now() + 3 * 3600e3)) }] }] };
+  assert.equal((await fetch(B + '/api/admin/store', { method: 'PUT', headers: H, body: JSON.stringify(data) })).status, 200);
+  const before = (messages['777'] || []).length;
+  await fetch(B + '/api/admin/discord/remind-now', { method: 'POST', headers: H, body: '{}' });
+  const after = (messages['777'] || []).slice(before); assert.equal(after.length, 1, 'one reminder for the match that starts soon'); assert.match(after[0].content, /Alpha vs Bravo/); assert.match(after[0].content, /<t:\d+:R>/);
+  await fetch(B + '/api/admin/discord/remind-now', { method: 'POST', headers: H, body: '{}' });
+  assert.equal((messages['777'] || []).length, before + 1, 'never reminded twice');
+  // pick'em leaderboard
+  const st = { tournaments: [{ id: 'tp', name: 'Pick Cup', teams: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], matches: [{ id: 'k1', r: 0, i: 0, a: 'a', b: 'b' }] }] };
+  const ps = await fetch(B + '/api/state', { method: 'PUT', headers: H, body: JSON.stringify(st) }); assert.equal(ps.status, 200, 'publish ' + JSON.stringify(await ps.json()));
+  assert.equal((await fetch(B + '/api/admin/pickem-post', { method: 'POST', headers: H, body: JSON.stringify({ tid: 'tp' }) })).status, 400, 'nothing to post yet');
+  await fetch(B + '/api/pickem', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tid: 'tp', name: 'Zed', picks: { k1: 'a' } }) });
+  assert.equal((await fetch(B + '/api/admin/pickem-post', { method: 'POST', headers: H, body: JSON.stringify({ tid: 'tp' }) })).status, 200);
+  const last = messages['777'][messages['777'].length - 1]; assert.match(last.content, /Pick'em leaderboard/); assert.match(last.content, /Zed/);
+});

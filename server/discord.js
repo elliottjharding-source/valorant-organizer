@@ -37,7 +37,7 @@ async function bot(method, p, body) {
   }
 }
 
-function createDiscord({ dataDir, adminFile, secret, vetoEntry }) {
+function createDiscord({ dataDir, adminFile, secret, vetoEntry, VT }) {
   const FILE = path.join(dataDir, 'discord.json');
   let store = { invite: '', teams: {}, setup: null, templateUrl: '' };
   try { store = Object.assign(store, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch {}
@@ -310,11 +310,28 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
       for (const p of (t.players || []).filter(x => x.teamId === tm.id)) {
         if (!p.discordId) { missing++; continue; }
         try { await bot('PUT', `/guilds/${c.guildId}/members/${p.discordId}/roles/${rec.role}`); added++; } catch { missing++; }
+        const capRole = store.setup && store.setup.roles && store.setup.roles.captain; // team captains also get the server-wide Captain role
+        if (capRole && tm.captain === p.id) { try { await bot('PUT', `/guilds/${c.guildId}/members/${p.discordId}/roles/${capRole}`); } catch {} }
       }
       out.push({ team: tm.name, added, missing });
     }
     return out;
   }
+
+  // ---- match reminders: 15 minutes before a scheduled match, post in the announce channel (team roles pinged) and DM both captains ----
+  const reminded = () => (store.reminded = store.reminded || {});
+  async function remindTick() {
+    if (!enabled() || !VT) return; const now = Date.now(), LEAD = 15 * 60e3;
+    for (const t of organizer().list || []) for (const m of t.matches || []) {
+      if (!m.time || m.winner || m.bye || !m.a || !m.b || reminded()[m.id]) continue;
+      const at = VT.parseTz(m.time, VT.okTz(t.tz || VT.DEF_TZ)); if (isNaN(at) || at - now > LEAD || at - now < -10 * 60e3) continue;
+      reminded()[m.id] = now; save();
+      const A = tname(t, m.a), B = tname(t, m.b), ts = Math.floor(at / 1000), rec = k => store.teams[t.id] && store.teams[t.id].teams[k], ping = [m.a, m.b].map(k => rec(k) && rec(k).role).filter(Boolean);
+      try { const ch = await announceChannelId(); await bot('POST', `/channels/${ch}/messages`, { content: `⏰ **${A} vs ${B}** starts <t:${ts}:R> (<t:${ts}:t>)${ping.length ? '\n' + ping.map(r => `<@&${r}>`).join(' ') : ''}\nCaptains: be ready to veto and share the party code.`, allowed_mentions: { roles: ping } }); } catch {}
+      for (const k of [m.a, m.b]) { const cap = captainOf(t, k); if (cap && cap.p && cap.p.discordId) { try { await dm(cap.p.discordId, `⏰ **Your match starts <t:${ts}:R>:** ${A} vs ${B}. Get your team ready.`); } catch {} } }
+    }
+  }
+  const remindTimer = setInterval(() => { remindTick().catch(() => {}); }, 60e3); if (remindTimer.unref) remindTimer.unref();
 
   // returns true when the request was handled
   async function handle(req, res, p, h) {
@@ -388,6 +405,7 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
       try {
         if (p === '/api/admin/discord/ticket-panel' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e3)); return h.json(200, await postTicketPanel(/^\d{5,25}$/.test(String(b.channelId || '')) ? String(b.channelId) : '')), true; }
         if (p === '/api/admin/discord/commands' && req.method === 'POST') { await bot('PUT', `/applications/${c.clientId}/guilds/${c.guildId}/commands`, COMMANDS); return h.json(200, { ok: true }), true; }
+        if (p === '/api/admin/discord/remind-now' && req.method === 'POST') { await remindTick(); return h.json(200, { ok: true }), true; }
         if (p === '/api/admin/discord/invite' && req.method === 'POST') return h.json(200, { invite: await makeInvite() }), true;
         if (p === '/api/admin/discord/build' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 2e3)); return h.json(200, await buildServer({ gate: !!b.gate, site, rebuild: !!b.rebuild })), true; }
         if (p === '/api/admin/discord/template' && req.method === 'POST') return h.json(200, { url: await makeTemplate() }), true;
@@ -399,6 +417,6 @@ Party code: \`${m.code}\`` : ''}`, allowed_mentions: { parse: [] } });
     }
     return false;
   }
-  return { handle, verifiedUser, enabled, announceDone, announceCode, inviteUrl: () => store.invite || '' };
+  return { handle, remindTick, announce: text => announceText(text), verifiedUser, enabled, announceDone, announceCode, inviteUrl: () => store.invite || '' };
 }
 module.exports = { createDiscord };
