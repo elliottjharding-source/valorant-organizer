@@ -421,3 +421,7 @@ test('graphics API: public JSON with absolute asset URLs, map art always availab
   assert.ok(Object.keys((await J('/api/maps'))[1]).includes('Ascent') && (await J('/api/maps'))[1].Ascent.wide.startsWith('/maps/'), 'bundled map art is served first');
   assert.equal(JSON.stringify(j).includes('discord'), false);
 });
+
+test('CSP lets the hosted admin page reach OBS WebSocket on the streaming PC', async () => {
+  const r = await fetch(B + '/admin/'); assert.match(r.headers.get('content-security-policy'), /connect-src 'self' ws:;/);
+});
