@@ -220,5 +220,14 @@
     const ag = best(ps, o => Object.keys(o.agents).length); if (ag && Object.keys(ag.agents).length > 1) add('🎭', 'Most versatile', ag, Object.keys(ag.agents).length, 'agents played');
     return out;
   }
-  g.VT = { trackerUrl, trackerLink, awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
+  const GUNS = { Sidearm: ['Classic', 'Shorty', 'Frenzy', 'Ghost', 'Sheriff'], SMG: ['Stinger', 'Spectre'], Shotgun: ['Bucky', 'Judge'], Rifle: ['Bulldog', 'Guardian', 'Phantom', 'Vandal'], Sniper: ['Marshal', 'Outlaw', 'Operator'], 'Machine gun': ['Ares', 'Odin'], Melee: ['Knife'] };
+  const GUN_LIST = Object.values(GUNS).flat(), ARMOR = ['Light shield', 'Heavy shield'];
+  // what a team needs to take the map (first to 13, win by 2 from 12-12) and the series
+  function winCond(ra, rb, sa, sb, bo) {
+    const A = +ra || 0, B = +rb || 0, started = ra !== '' && ra != null && rb !== '' && rb != null, need = Math.ceil((bo || 1) / 2);
+    const ot = A >= 12 && B >= 12, n = (x, y) => (ot ? Math.max(1, 2 - (x - y)) : Math.max(1, 13 - x));
+    const per = (x, y) => ({ rounds: n(x, y), point: !ot && x === 12 && y < 12 || ot && x - y === 1 });
+    return { started, ot, a: per(A, B), b: per(B, A), mapsA: need - (+sa || 0), mapsB: need - (+sb || 0), need };
+  }
+  g.VT = { GUNS, GUN_LIST, ARMOR, winCond, trackerUrl, trackerLink, awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
 })(window);

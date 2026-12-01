@@ -346,3 +346,14 @@ test('player card ids are validated and travel with signups', async () => {
   await publish([{ id: 'tc', name: 'Cards', teams: [], players: [{ id: 'p1', riotId: 'A#B', card: '1711d20d-4b1c-c64a-14be-d4ae58a457c6' }, { id: 'p2', riotId: 'C#D', card: 'bad' }], matches: [] }]);
   const t = (await J('/api/state'))[1].tournaments.find(x => x.id === 'tc'); assert.equal(t.players[0].card, '1711d20d-4b1c-c64a-14be-d4ae58a457c6'); assert.equal(t.players[1].card, '');
 });
+
+test('win condition maths and loadouts (guns/armor) are validated', async () => {
+  const src = fs.readFileSync(path.join(__dirname, 'public/vt.js'), 'utf8'), ctx = { window: {} }; vm.createContext(ctx); vm.runInContext(src, ctx); const VT = ctx.window.VT;
+  let w = VT.winCond('', '', 0, 0, 3); assert.equal(w.started, false);
+  w = VT.winCond(12, 9, 1, 0, 3); assert.equal(w.a.rounds, 1); assert.equal(w.a.point, true); assert.equal(w.b.rounds, 4); assert.equal(w.mapsA, 1); assert.equal(w.mapsB, 2);
+  w = VT.winCond(12, 12, 0, 0, 1); assert.equal(w.ot, true); assert.equal(w.a.rounds, 2, 'overtime: win by two'); assert.equal(w.a.point, false);
+  w = VT.winCond(13, 12, 0, 0, 1); assert.equal(w.a.rounds, 1); assert.equal(w.a.point, true); assert.equal(w.b.rounds, 3);
+  await publish([{ id: 'tw', name: 'Win', teams: [team('a', 'A'), team('b', 'B')], players: [], matches: [{ id: 'w1', r: 0, i: 0, a: 'a', b: 'b', live: true, cur: { map: 'Bind', ra: 5, rb: 3, loadout: { p1: { gun: 'Vandal', armor: 'Heavy shield' }, p2: { gun: 'Death ray', armor: 'Tin foil' } } } }] }]);
+  const lo = (await J('/api/state'))[1].tournaments.find(x => x.id === 'tw').matches[0].cur.loadout;
+  assert.deepEqual(lo.p1, { gun: 'Vandal', armor: 'Heavy shield' }); assert.deepEqual(lo.p2, { gun: '', armor: '' });
+});

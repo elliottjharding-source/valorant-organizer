@@ -9,7 +9,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const str = (v, n) => String(v ?? '').slice(0, n);
 const num = v => (v === '' || v == null || isNaN(+v) ? '' : +v);
 const RANKS = ['Unranked', 'Iron', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Ascendant', 'Immortal', 'Radiant'], ROLES = ['Flex', 'Duelist', 'Initiator', 'Controller', 'Sentinel'];
-const SCENES = ['auto', 'starting', 'matchup', 'lineup', 'veto', 'live', 'stats', 'player', 'summary', 'bracket', 'schedule', 'brb', 'thanks'];
+const SCENES = ['auto', 'starting', 'matchup', 'lineup', 'veto', 'live', 'stats', 'player', 'summary', 'bracket', 'schedule', 'brb', 'thanks', 'wincon'];
 const RIOT_ID = /^.{1,32}#[A-Za-z0-9]{2,8}$/;
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
@@ -38,7 +38,7 @@ function sanitize(body, mkLogo) {
         id: str(m.id, 20), r: +m.r || 0, i: +m.i || 0, a: m.a ? str(m.a, 20) : null, b: m.b ? str(m.b, 20) : null,
         vod: httpUrl(m.vod), teamVeto: !!m.teamVeto, br: ['W', 'L', 'G', 'R'].includes(m.br) ? m.br : 'W', rd: +m.rd || 0, name: str(m.name, 40), dead: !!m.dead, skip: !!m.skip, reset: !!m.reset, seed: !!m.seed, ff: !!m.ff, sa: m.sa === 'FF' ? 'FF' : num(m.sa), sb: m.sb === 'FF' ? 'FF' : num(m.sb), winner: m.winner ? str(m.winner, 20) : null, bye: !!m.bye, live: !!m.live, time: str(m.time, 30),
         code: t.publicCodes ? str(m.code, 40) : '',
-        cur: m.cur && typeof m.cur === 'object' ? { map: str(m.cur.map, 30), ra: num(m.cur.ra), rb: num(m.cur.rb) } : null,
+        cur: m.cur && typeof m.cur === 'object' ? { map: str(m.cur.map, 30), ra: num(m.cur.ra), rb: num(m.cur.rb), loadout: Object.fromEntries(Object.entries(m.cur.loadout && typeof m.cur.loadout === 'object' ? m.cur.loadout : {}).slice(0, 10).map(([k, v]) => [str(k, 20), { gun: VTs && VTs.GUN_LIST.includes(v && v.gun) ? v.gun : '', armor: VTs && VTs.ARMOR.includes(v && v.armor) ? v.armor : '' }])) } : null,
         stats: Object.fromEntries(Object.entries(m.stats && typeof m.stats === 'object' ? m.stats : {}).slice(0, 30).map(([k, v]) => [str(k, 20), { agent: str(v && v.agent, 20), k: num(v && v.k), d: num(v && v.d), a: num(v && v.a), acs: num(v && v.acs) }])),
         veto: m.veto && Array.isArray(m.veto.steps) ? { steps: m.veto.steps.slice(0, 20).map(s => ({ act: str(s.act, 10), team: s.team ? str(s.team, 1) : null, map: s.map ? str(s.map, 30) : null, sideTeam: s.sideTeam ? str(s.sideTeam, 1) : null, side: s.side ? str(s.side, 10) : null })) } : null
       }))

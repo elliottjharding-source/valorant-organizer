@@ -81,6 +81,15 @@ body.nobg .full{background:transparent}body.nobg .full::before{display:none}
 .bm div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 16px}.bm div+div{border-top:1px solid #ffffff14}.bm .w{color:#3ddc97}.bm .l{color:var(--mut)}.bm span:first-child{display:flex;align-items:center;gap:10px}
 .bcol:not(:last-child) .bm::after{content:"";position:absolute;right:-70px;top:50%;width:70px;border-top:3px solid #33475a}
 .champ{margin-top:34px;font-size:40px;font-weight:800;letter-spacing:6px;color:#ffd75a;text-transform:uppercase;display:flex;align-items:center;gap:16px}
+/* win condition + loadouts */
+#wc{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);width:1700px;display:grid;grid-template-columns:1fr 470px 1fr;gap:0;filter:drop-shadow(0 10px 26px #000c)}
+#wc .tcol{background:linear-gradient(180deg,#14283a,#0b1620);padding:14px 20px;border-top:6px solid var(--c)}#wc .tcol.b{text-align:right}
+#wc .th{display:flex;align-items:center;gap:12px;font-size:30px;font-weight:800;letter-spacing:2px;text-transform:uppercase;margin-bottom:8px}#wc .tcol.b .th{flex-direction:row-reverse}
+#wc .pr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0;border-top:1px solid #ffffff14;font-size:22px;font-weight:700;text-transform:uppercase;letter-spacing:1px}#wc .tcol.b .pr{flex-direction:row-reverse}
+#wc .gun{padding:2px 12px;border-radius:4px;font-size:19px;letter-spacing:2px;background:#0a141d;border-left:4px solid var(--g,#556);white-space:nowrap}#wc .tcol.b .gun{border-left:0;border-right:4px solid var(--g,#556)}#wc .gun.none{color:var(--mut)}#wc .arm{margin:0 8px;opacity:.9}
+#wc .mid{background:#0a141d;text-align:center;padding:14px 10px;display:flex;flex-direction:column;justify-content:center;gap:6px}#wc .mid .k{font-size:14px;letter-spacing:6px;color:var(--mut);font-weight:800}
+#wc .mid .big{font-size:84px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}#wc .mid .big i{color:var(--mut);font-style:normal;padding:0 10px}
+#wc .need{font-size:20px;font-weight:800;letter-spacing:1px;text-transform:uppercase;border-top:1px solid #ffffff18;padding-top:6px}#wc .need b{color:var(--red,#ff4655)}#wc .pt{display:inline-block;background:#ff4655;color:#fff;padding:1px 10px;border-radius:4px;font-size:14px;letter-spacing:3px;margin-left:6px}
 /* player card */
 #pcard .pcmini{width:104px;height:104px;border-radius:10px;border:3px solid var(--c);box-shadow:0 0 18px var(--c);object-fit:cover;flex:none}.ava img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
 #pcard{position:absolute;left:70px;bottom:100px;width:1120px;background:linear-gradient(110deg,#16293b,#0b1620);border-left:10px solid var(--c);filter:drop-shadow(0 10px 26px #000b);padding:26px 34px}
@@ -129,6 +138,14 @@ function sideOf(t,m){const c=m.cur;if(!m.veto||!c||!c.map)return null;const s=m.
   const sw=r<=12?false:r<=24?true:((r-25)%2===1);const atk=sw?(startAtk==='a'?'b':'a'):startAtk;return {a:atk==='a'?'ATK':'DEF',b:atk==='b'?'ATK':'DEF'}}
 const chip=p=>`<span style="margin-left:6px">${VT.rolePill(p.role)} ${VT.rankPill(p.rank)}</span>`;
 const short=s=>String(s||'').split('#')[0];
+const GC={Sidearm:'#8b97a3',SMG:'#2fd0c8',Shotgun:'#f5b942',Rifle:'#ff4655',Sniper:'#b77bff','Machine gun':'#3ddc97',Melee:'#556'};
+const gunCls=g=>{for(const [k,v] of Object.entries(VT.GUNS))if(v.includes(g))return k;return ''};
+function wincon(t,m){if(!m)return '';const c=m.cur||{},w=VT.winCond(c.ra,c.rb,m.sa,m.sb,bo(t,m)),lo=c.loadout||{},sd=sideOf(t,m);
+  const col2=(id,k)=>`<div class="tcol ${k}" style="--c:${col(t,id,k==='a'?'#4aa8ff':'#ff4655')}"><div class="th">${logo(t,id,40)}<span>${E(name(t,id))}</span>${sd?`<span class="side ${sd[k]==='ATK'?'atk':'def'}">${sd[k]}</span>`:''}</div>
+    ${t.players.filter(p=>p.teamId===id).slice(0,5).map(p=>{const l=lo[p.id]||{},gc=gunCls(l.gun);return `<div class="pr"><span>${E(short(p.riotId))}</span><span style="display:flex;align-items:center">${l.armor?`<span class="arm" title="${E(l.armor)}">${l.armor==='Heavy shield'?'🛡🛡':'🛡'}</span>`:''}<span class="gun${l.gun?'':' none'}" style="--g:${GC[gc]||'#556'}">${E(l.gun||'—')}</span></span></div>`}).join('')}</div>`;
+  const line=(k,id)=>{const x=w[k];return `<div class="need">${E(short(name(t,id)))}: ${w.started?`<b>${x.rounds}</b> round${x.rounds>1?'s':''} to ${w.ot?'win (OT)':'win map'}`:'first to <b>13</b>'}${w.started&&x.point?'<span class="pt">MAP POINT</span>':''}</div>`};
+  const ser=bo(t,m)>1?`<div class="need" style="color:var(--mut)">Series: ${E(short(name(t,m.a)))} needs <b>${Math.max(0,w.mapsA)}</b> · ${E(short(name(t,m.b)))} needs <b>${Math.max(0,w.mapsB)}</b> map${w.need>1?'s':''}</div>`:'';
+  return `<div id="wc" class="fade" style="--a:${col(t,m.a,'#4aa8ff')};--b:${col(t,m.b,'#ff4655')}">${col2(m.a,'a')}<div class="mid"><div class="k">${E(c.map||rn(t,m)).toUpperCase()}${w.ot?' · OVERTIME':''}</div><div class="big">${E(w.started?c.ra:0)}<i>:</i>${E(w.started?c.rb:0)}</div><div class="k">WIN CONDITION</div>${line('a',m.a)}${line('b',m.b)}${ser}</div>${col2(m.b,'b')}</div>`}
 function scorebug(t,m){const c=m.cur||{},rounds=c.ra!==''&&c.ra!=null,bigA=rounds?c.ra:m.sa,bigB=rounds?c.rb:m.sb,need=Math.ceil(bo(t,m)/2),sd=sideOf(t,m);
   const pips=w=>bo(t,m)>1?`<span class="pips">${Array.from({length:need},(_,i)=>`<span class="pip ${i<w?'on':''}"></span>`).join('')}</span>`:'';
   const side=k=>sd?`<span class="side ${sd[k]==='ATK'?'atk':'def'}">${sd[k]}</span>`:'';
@@ -156,6 +173,7 @@ const S={
   return `<div class="full st1 fade" style="${tint(t,m)}">${fh(t,'Starting lineups')}<div class="lrows">${row(m.a,'a')}${row(m.b,'b')}</div></div>`},
  veto(t,m){return m?veto(t,m):''},
  live(t,m){return m?scorebug(t,m):''},
+ wincon(t,m){return wincon(t,m)},
  stats(t,m){return m&&m.stats&&Object.keys(m.stats).length?`<div id="stats" class="fade" style="--a:${col(t,m.a,'#4aa8ff')};--b:${col(t,m.b,'#ff4655')}">${statTables(t,m,false)}</div>`:''},
  player(t,m){const id=Q.get('p')||t.scenePlayer,o=VT.playerStats(t).find(x=>x.p.id===id);if(!o)return '';const cs=m&&m.stats&&m.stats[id];
   const c=col(t,o.p.teamId,'#4aa8ff'),cur=cs?`${cs.k||0}/${cs.d||0}/${cs.a||0}`:'—',t5=[[Math.round(o.acs||0)||'—','Avg ACS'],[(Math.round(o.kd*100)/100).toFixed(2),'K/D'],[o.matches,'Maps'],[o.w+'–'+o.l,'Record'],[cur,'This match K/D/A']];
@@ -180,7 +198,7 @@ async function go(){ try{
   let sc=mode==='program'?(t.scene||'auto'):mode; const m0=featured(t,'auto'); if(sc==='auto')sc=autoScene(t,m0); const m=featured(t,sc);
   if(mode==='scorebug')sc='live';
   const fn=S[sc]||S.starting; stage.innerHTML=fn(t,m)||'';
-  const full=/class="full/.test(stage.innerHTML), over=!full&&['live','veto','stats','player'].includes(sc);
+  const full=/class="full/.test(stage.innerHTML), over=!full&&['live','veto','stats','player','wincon'].includes(sc);
   tag.textContent=t.name; tag.classList.toggle('hide',!(mode==='program'||mode==='auto')||sc==='live'&&false||full);
   const tk=t.ticker||(t.news||[]).slice(0,3).map(n=>n.title).join('  ·  ');tick.innerHTML=tk?`<span>${E(tk)}</span>`:''; tick.classList.toggle('hide',!tk||!(mode==='program'||mode==='auto'));
   cast.innerHTML=t.casters?`<b>Casters</b>${E(t.casters)}`:''; cast.classList.toggle('hide',!t.casters||!(mode==='program'||mode==='auto')||!(full||over));
