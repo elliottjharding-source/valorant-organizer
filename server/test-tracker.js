@@ -6,7 +6,7 @@ const http = require('node:http'), { spawn } = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { parseMmr, baseRank } = require('./tracker.js');
 
-const MOCK = 3940 + Math.floor(Math.random() * 20), PORT = 3960 + Math.floor(Math.random() * 20), KEY = 'tracker-admin-key-1', APIKEY = 'HDEV-test-key';
+const MOCK = 4140 + Math.floor(Math.random() * 20), PORT = 4170 + Math.floor(Math.random() * 20), KEY = 'tracker-admin-key-1', APIKEY = 'HDEV-test-key';
 const B = `http://127.0.0.1:${PORT}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oce-tr-'));
 const H = { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.5' };
 const hits = []; let mock, srv, noKeySrv;
