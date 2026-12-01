@@ -431,3 +431,8 @@ test('agent portraits ship with the site and map every agent name', async () => 
   assert.equal(VT.agentImg('KAY/O'), '/agents/kayo.png'); assert.equal(VT.agentImg('Nobody'), ''); assert.match(VT.agentIcon('Jett', 30), /<img[^>]+src="\/agents\/jett\.png"/); assert.equal(VT.agentIcon('<script>'), '');
   for (const a of VT.AGENTS) { const r = await fetch(B + VT.agentImg(a)); assert.equal(r.status, 200, a); assert.equal(r.headers.get('content-type'), 'image/png'); }
 });
+
+test('overlay design assets are served (fonts, backgrounds, stylesheet)', async () => {
+  for (const [p, type] of [['/overlay-v2.css', /css/], ['/fonts/fonts.css', /css/], ['/fonts/barlow-condensed-800.woff2', /font\/woff2/], ['/art/bg-main.jpg', /jpeg/], ['/art/bg-versus.jpg', /jpeg/], ['/art/bg-brb.jpg', /jpeg/], ['/art/bg-gold.jpg', /jpeg/]]) { const r = await fetch(B + p); assert.equal(r.status, 200, p); assert.match(r.headers.get('content-type'), type, p); }
+  const html = await (await fetch(B + '/overlay.html')).text(); assert.match(html, /overlay-v2\.css/); assert.match(html, /fonts\/fonts\.css/);
+});
