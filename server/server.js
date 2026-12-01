@@ -188,6 +188,25 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/api/state' && req.method === 'GET') return json(200, { tournaments: db.tournaments, signupCounts: Object.fromEntries(db.tournaments.map(t => [t.id, db.signups.filter(s => s.tid === t.id).length])) });
       if (p === '/api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': ok\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
       if (p === '/api/state' && req.method === 'PUT') { if (!admin()) return; db.tournaments = sanitize(JSON.parse(await readBody(req, 8e6)), mkLogo); veto.overlay(db.tournaments); persist(); broadcast(); return json(200, { ok: true }); }
+      // Pick'em: visitors predict match winners (locks when a match starts), leaderboard by correct picks
+      if (p === '/api/pickem' && (req.method === 'GET' || req.method === 'POST')) {
+        const isPost = req.method === 'POST', b = isPost ? JSON.parse(await readBody(req, 20e3)) : {}, q = new URL(req.url, 'http://x').searchParams;
+        const t = db.tournaments.find(x => x.id === (isPost ? b.tid : q.get('tid'))); if (!t) return json(404, { error: 'No such tournament.' });
+        const store = (db.pickem = db.pickem || {})[t.id] = (db.pickem || {})[t.id] || {}, k = String((isPost ? b.k : q.get('k')) || '');
+        const open = m => !m.bye && !m.dead && m.a && m.b && !m.winner && !m.live && !(m.time && VTs && VTs.parseTz(m.time, t.tz) <= Date.now());
+        const score = e => { let pts = 0, n = 0; for (const m of t.matches) if (m.winner && !m.bye && e.picks[m.id]) { n++; if (e.picks[m.id] === m.winner) pts++; } return { pts, n }; };
+        if (isPost) {
+          if (over('pickem', ip, 60, 3600e3)) return json(429, { error: 'Too many requests, try again later.' });
+          const name = String(b.name || '').replace(/[<>\n\r]/g, '').trim().slice(0, 24); if (name.length < 2) return json(400, { error: 'Enter a name (2+ characters).' });
+          let e = k && store[k]; if (!e) { if (Object.keys(store).length >= 2000) return json(400, { error: 'Pick\'em is full.' }); const nk = crypto.randomBytes(9).toString('base64url'); e = store[nk] = { name, picks: {}, at: Date.now() }; b.k = nk; }
+          e.name = name; const picks = b.picks && typeof b.picks === 'object' ? b.picks : {};
+          for (const [mid, tid] of Object.entries(picks).slice(0, 200)) { const m = t.matches.find(x => x.id === mid); if (m && open(m) && (tid === m.a || tid === m.b)) e.picks[mid] = tid; }
+          persist(); broadcast(); const tok = k && store[k] ? k : b.k; return json(200, { ok: true, k: tok });
+        }
+        const rows = Object.entries(store).map(([tk, e]) => ({ tk, name: e.name, ...score(e), picked: Object.keys(e.picks).length })).sort((x, y) => y.pts - x.pts || y.n - x.n || x.name.localeCompare(y.name));
+        const me = k && store[k] ? { name: store[k].name, picks: store[k].picks, ...score(store[k]) } : null;
+        return json(200, { board: rows.slice(0, 50).map(r => ({ name: r.name, points: r.pts, scored: r.n, picked: r.picked, you: r.tk === k })), total: rows.length, me, open: t.matches.filter(open).map(m => m.id) });
+      }
       if (p === '/api/signups' && req.method === 'POST') {
         if (over('signup', ip, 40, 3600e3)) return json(429, { error: 'Too many signups, try again later.' });
         const b = JSON.parse(await readBody(req, 10e3));

@@ -357,3 +357,22 @@ test('win condition maths and loadouts (guns/armor) are validated', async () => 
   const lo = (await J('/api/state'))[1].tournaments.find(x => x.id === 'tw').matches[0].cur.loadout;
   assert.deepEqual(lo.p1, { gun: 'Vandal', armor: 'Heavy shield' }); assert.deepEqual(lo.p2, { gun: '', armor: '' });
 });
+
+test("pick'em: picks validate, lock when a match starts or finishes, and the leaderboard scores them", async () => {
+  await publish([{ id: 'tk', name: 'Pick', tz: 'Australia/Sydney', teams: [team('a', 'A'), team('b', 'B'), team('c', 'C'), team('d', 'D')],
+    matches: [{ id: 'k1', r: 0, i: 0, a: 'a', b: 'b' }, { id: 'k2', r: 0, i: 1, a: 'c', b: 'd', time: '2001-01-01T10:00' }, { id: 'k3', r: 0, i: 2, a: 'a', b: 'c', live: true }, { id: 'k4', r: 1, i: 0, a: 'b', b: 'd' }] }]);
+  const pk = body => post('/api/pickem', { tid: 'tk', ...body });
+  assert.equal((await pk({ name: 'x' }))[0], 400, 'name too short');
+  const [s, r] = await pk({ name: 'Zed', picks: { k1: 'a', k2: 'c', k3: 'a', k4: 'nobody' } }); assert.equal(s, 200); assert.ok(r.k);
+  let [, g] = await J(`/api/pickem?tid=tk&k=${r.k}`);
+  assert.deepEqual(g.me.picks, { k1: 'a' }, 'only open matches with valid teams are stored'); assert.deepEqual(g.open.sort(), ['k1', 'k4']);
+  const [, r2] = await pk({ k: r.k, name: 'Zed', picks: { k4: 'd' } }); assert.equal(r2.k, r.k, 'same token updates the same entry');
+  await post('/api/pickem', { tid: 'tk', name: 'Amy', picks: { k1: 'b' } });
+  await publish([{ id: 'tk', name: 'Pick', teams: [team('a', 'A'), team('b', 'B')], matches: [{ id: 'k1', r: 0, i: 0, a: 'a', b: 'b', winner: 'a', sa: 1, sb: 0 }, { id: 'k4', r: 1, i: 0, a: 'b', b: 'd' }] }]);
+  [, g] = await J(`/api/pickem?tid=tk&k=${r.k}`);
+  assert.equal(g.board[0].name, 'Zed'); assert.equal(g.board[0].points, 1); assert.equal(g.board[0].you, true); assert.equal(g.board[1].name, 'Amy'); assert.equal(g.board[1].points, 0);
+  const [, r3] = await pk({ k: r.k, name: 'Zed', picks: { k1: 'b' } }); assert.equal(r3.ok, true);
+  assert.equal((await J(`/api/pickem?tid=tk&k=${r.k}`))[1].me.picks.k1, 'a', 'a finished match cannot be re-picked');
+  assert.equal(JSON.stringify((await J('/api/pickem?tid=tk'))[1]).includes(r.k), false, 'tokens never leak');
+  assert.equal((await J('/api/pickem?tid=zzz'))[0], 404);
+});

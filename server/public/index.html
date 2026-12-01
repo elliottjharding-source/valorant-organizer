@@ -116,7 +116,7 @@ const colr=(t,id,i)=>{const c=(tn(t,id)||{}).color;return /^#[0-9a-f]{6}$/i.test
 const tidx=(t,id)=>t.teams.findIndex(x=>x.id===id);
 const logo=(t,id,s=32)=>{const x=tn(t,id);if(!x)return `<span class="lg ini" style="--s:${s}px;--c:#33475a">?</span>`;const ini=`<span class="lg ini" style="--s:${s}px;--c:${colr(t,id,tidx(t,id))}">${esc(x.name.slice(0,2).toUpperCase())}</span>`;return x.logo?`<img class="lg" style="--s:${s}px" src="${esc(x.logo)}" alt="" data-fb="${esc(ini)}" onerror="this.outerHTML=this.dataset.fb">`:ini};
 const short=s=>String(s||'').split('#')[0];
-async function load(){try{D=await (await fetch('/api/state')).json()}catch{}
+async function load(){try{D=await (await fetch('/api/state')).json()}catch{}if(tab==='pickem'&&cur){window.PK=null}
   if(!T())cur=(location.hash.slice(1)&&D.tournaments.find(t=>t.id===location.hash.slice(1))?.id)||D.tournaments[0]?.id||null;render()}
 function vchips(t,m){if(!m.veto)return '';return `<div class="vchips">${m.veto.steps.filter(s=>s.map).map(s=>`<span class="vchip ${s.act==='ban'?'ban':''}" style="--g:${VT.mapBg(s.map,'wide')}" title="${s.act}">${esc(s.map)}</span>`).join('')}</div>`}
 function bcard(t,m){const row=s=>{const w=m.winner&&m.winner===m[s],l=m.winner&&!w&&m[s];return `<div class="t ${w?'w':l?'l':''}">${m[s]?logo(t,m[s],24):''}<span class="n">${esc(lab(t,m,s))}</span><b>${m.bye?'':esc(m[s==='a'?'sa':'sb'])}</b></div>`};
@@ -137,6 +137,18 @@ function findMe(t){if(!FQ.trim())return '';const q=FQ.trim().toLowerCase(),p=t.p
 function mcard(t,m){const row=s=>{const w=m.winner&&m.winner===m[s],l=m.winner&&!w;return `<div class="row ${w?'w':l?'l':''}">${logo(t,m[s],30)}<span class="n">${esc(lab(t,m,s))}</span><b>${m.winner||m.live?esc(m[s==='a'?'sa':'sb']):''}</b></div>`};
   return `<div class="mc ${m.live?'lv':''}"><div class="top"><span>${rn(t,m)} · BO${bo(t,m)}</span>${m.live?'<span class="tag lv">● Live</span>':m.winner?'<span class="tag done">Final</span>':`<span>${esc(when(m.time,t))||'TBD'}</span>`}</div>${row('a')}${row('b')}${vchips(t,m)}${m.teamVeto&&!m.winner&&m.a&&m.b?`<div style="margin-top:12px"><a class="btn" style="padding:6px 14px;font-size:13px" href="/veto.html?m=${esc(m.id)}">🗺 Map veto page</a></div>`:''}${calBtn(t,m)}${m.code?`<div style="margin-top:12px;font-size:13px" class="mut">Party code <span class="code">${esc(m.code)}</span></div>`:''}</div>`}
 const tabs={
+ pickem(t){const ms=t.matches.filter(m=>!m.bye&&!m.dead&&m.a&&m.b);if(!ms.length)return '<div class="card empty">Pick\'em opens once the bracket has matchups.</div>';
+  const K=localStorage.getItem('oce-pk-'+t.id)||'',PK=window.PK&&window.PK.tid===t.id?window.PK:null;if(!PK){loadPk(t.id);return '<div class="card">Loading…</div>'}
+  const mine=Object.assign({},PK.me?PK.me.picks:{},PKD),nm=n=>esc(VT.teamName(t,n)),opn=new Set(PK.open);
+  const row=m=>{const pk=mine[m.id],lock=!opn.has(m.id),b=id=>`<button class="btn ${pk===id?'red':''}" style="flex:1;justify-content:center" data-pk="${esc(m.id)}" data-tm="${esc(id)}" ${lock?'disabled':''}>${nm(id)}${m.winner===id?' ✓':''}</button>`;
+    return `<div class="card" style="padding:12px"><div class="row2" style="display:flex;gap:8px;align-items:center">${b(m.a)}<span class="mut">vs</span>${b(m.b)}</div><div class="mut" style="font-size:12px;margin-top:6px">${esc(VT.mname(t,m))}${m.winner?(pk?(pk===m.winner?' · <b style="color:var(--grn)">you got it ✓</b>':' · you picked '+nm(pk)+' ✗'):' · no pick'):lock?' · locked (match started)':''}</div></div>`};
+  const open=ms.filter(m=>opn.has(m.id)),done=ms.filter(m=>!opn.has(m.id));
+  return `<div class="card"><h2>Pick'em</h2><p class="mut" style="margin:0 0 10px">Predict who wins each match. 1 point per correct pick. Picks lock when a match starts.${PK.me?` You're <b>${esc(PK.me.name)}</b> with <b>${PK.me.pts}</b> point${PK.me.pts===1?'':'s'}.`:''}</p>
+   <div class="row2" style="display:flex;gap:8px;flex-wrap:wrap"><input id="pkn" maxlength="24" placeholder="Your name" value="${esc(PK.me?PK.me.name:localStorage.getItem('oce-pk-name')||'')}" style="flex:1;min-width:160px"><button class="btn red" id="pksave">Save my picks</button></div><p id="pkmsg" class="mut" style="margin:8px 0 0"></p></div>
+   ${open.length?`<div class="sec">Open for picks</div>${open.map(row).join('')}`:''}
+   <div class="card"><h2>Leaderboard</h2>${PK.board.length?`<table class="stt"><tr><th>#</th><th>Name</th><th>Points</th><th>Picks</th></tr>${PK.board.map((r,i)=>`<tr ${r.you?'style="background:#ff465518"':''}><td class="mut">${i+1}</td><td><b>${esc(r.name)}</b></td><td>${r.points}/${r.scored}</td><td class="mut">${r.picked}</td></tr>`).join('')}</table>`:'<p class="mut" style="margin:0">No one has picked yet. Be first!</p>'}</div>
+   ${done.length?`<div class="sec">Locked / finished</div>${done.map(row).join('')}`:''}`;
+ },
  schedule(t){const ms=t.matches.filter(m=>!m.bye&&m.a&&m.b&&m.time).sort((a,b)=>tms(a.time,t)-tms(b.time,t));
   if(!ms.length)return '<div class="card empty">No match times have been set yet.</div>';
   const nm=id=>esc(VT.teamName(t,id)),days={},cal=location.host+'/calendar.ics?t='+encodeURIComponent(t.id);
@@ -183,9 +195,10 @@ const tabs={
 };
 function render(){const t=T();const opt=x=>`<option value="${esc(x.id)}" ${x.id===cur?'selected':''}>${esc(x.name)}${x.championName?' 🏆 '+esc(x.championName):''}</option>`,act=D.tournaments.filter(x=>!x.archived),old=D.tournaments.filter(x=>x.archived);$('#sel').innerHTML=act.map(opt).join('')+(old.length?`<optgroup label="Past tournaments">${old.map(opt).join('')}</optgroup>`:'');$('#sel').style.display=D.tournaments.length>1?'':'none';
   if(!t){$('#nav').innerHTML='';$('#main').innerHTML='<div class="card empty"><h2>No tournaments yet</h2>Check back soon.</div>';return}
-  $('#nav').innerHTML=[['bracket','Bracket'],['matches','Matches'],['schedule','Schedule'],['teams','Teams'],['players','Players'],['maps','Maps'],['info','Info'],['signup','Sign up']].map(([k,n])=>`<button data-t="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');
+  $('#nav').innerHTML=[['bracket','Bracket'],['matches','Matches'],['schedule','Schedule'],['pickem',"Pick'em"],['teams','Teams'],['players','Players'],['maps','Maps'],['info','Info'],['signup','Sign up']].map(([k,n])=>`<button data-t="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');
   const focus=document.activeElement&&document.activeElement.form&&document.activeElement.form.id==='su';
   if(focus&&tab==='signup')return;
+  if(tab==='pickem'&&document.activeElement&&document.activeElement.id==='pkn')return;
   const live=t.matches.filter(m=>m.live),fin=t.matches.length&&VT.champion(t),
     st=fin?['Finished','ok']:live.length?['● Live','lv']:t.matches.length?['In progress','']:t.signupsOpen?['Registration open','ok']:['Upcoming',''];
   const played=t.matches.filter(m=>m.winner&&!m.bye).length,total=t.matches.filter(m=>!m.bye).length,future=t.startDate&&tms(t.startDate,t)>Date.now();
@@ -209,6 +222,12 @@ async function loadDS(){try{DS=await (await fetch('/api/discord/status')).json()
 {const q=new URLSearchParams(location.search).get('discord');if(q){msg=q==='ok'?'':q;history.replaceState(null,'',location.pathname+'#signup')}}
 $('#pd').onclick=e=>{if(e.target.closest('.close')||e.target===$('#pd'))$('#pd').close()};
 document.addEventListener('submit',e=>{if(e.target.id==='fm'){e.preventDefault();FQ=$('#fq').value;render();return}});
+let PKD={};
+async function loadPk(tid){try{const k=localStorage.getItem('oce-pk-'+tid)||'';window.PK=Object.assign(await (await fetch('/api/pickem?tid='+encodeURIComponent(tid)+'&k='+encodeURIComponent(k))).json(),{tid});}catch{window.PK={tid,board:[],open:[],me:null}}if(tab==='pickem')render()}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-pk]');if(b&&!b.disabled){PKD[b.dataset.pk]=b.dataset.tm;render();return}
+  if(e.target.id==='pksave'){const t=T(),name=document.getElementById('pkn').value;localStorage.setItem('oce-pk-name',name);const msg=document.getElementById('pkmsg');
+    try{const r=await fetch('/api/pickem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tid:t.id,k:localStorage.getItem('oce-pk-'+t.id)||'',name,picks:Object.assign({},window.PK&&window.PK.me?window.PK.me.picks:{},PKD)})}),j=await r.json();
+      if(!r.ok){msg.textContent=j.error||'Error';return}localStorage.setItem('oce-pk-'+t.id,j.k);PKD={};window.PK=null;render()}catch{msg.textContent='Network error'}}});
 let CARDS=null;
 async function cardGrid(q){const g=document.getElementById('cgrid');if(!g)return;if(!CARDS){try{CARDS=await (await fetch('/api/cards')).json()}catch{CARDS=[]}}
   q=(q||'').toLowerCase().trim();const sel=document.querySelector('#su [name=card]').value,l=CARDS.filter(c=>!q||c.name.toLowerCase().includes(q)).slice(0,q?60:30);
