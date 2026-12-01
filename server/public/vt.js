@@ -90,8 +90,9 @@
   // Double elimination matches carry src:{a:{id,k},b:{id,k}} — k 'W' = winner of that match, 'L' = loser of it, 'A'/'B' = team a/b of it (bracket reset).
   const uidE = () => Math.random().toString(36).slice(2, 9);
   const seedOrder = n => { let o = [1]; while (o.length < n) { const m = o.length * 2 + 1; o = o.flatMap(x => [x, m - x]); } return o; };
-  const fmtOf = t => (t.format === 'double' ? 'double' : t.format === 'rr' ? 'rr' : 'single');
-  const FORMATS = { single: 'Single elimination', double: 'Double elimination', rr: 'Round robin' };
+  const fmtOf = t => (t.format === 'double' ? 'double' : t.format === 'rr' ? 'rr' : t.format === 'swiss' ? 'swiss' : 'single');
+  const hasTable = t => fmtOf(t) === 'rr' || fmtOf(t) === 'swiss';
+  const FORMATS = { single: 'Single elimination', double: 'Double elimination', rr: 'Round robin', swiss: 'Swiss' };
   const rkVal = p => Math.max(0, RANKS.indexOf(p.verifiedRank || p.rank));
   function applySeeding(t) {
     if (t.seeding === 'rank') { const avg = tm => { const ms = (t.players || []).filter(p => p.teamId === tm.id); return ms.length ? ms.reduce((a, p) => a + rkVal(p), 0) / ms.length : 0; }; t.teams.sort((x, y) => avg(y) - avg(x)); }
@@ -129,7 +130,7 @@
       arr.splice(1, 0, arr.pop());
     }
   }
-  function generate(t) { applySeeding(t); t.matches = []; const f = fmtOf(t); if (f === 'double' && t.teams.length >= 3) genDouble(t); else if (f === 'rr') genRR(t); else { t.format = 'single'; genSingle(t); } t.generated = true; recompute(t); }
+  function generate(t) { applySeeding(t); t.matches = []; const f = fmtOf(t); if (f === 'double' && t.teams.length >= 3) genDouble(t); else if (f === 'rr') genRR(t); else if (f === 'swiss' && t.teams.length >= 3) { genSwiss(t); } else { t.format = 'single'; genSingle(t); } t.generated = true; recompute(t); }
   function recSingle(t) {
     const by = (r, i) => t.matches.find(m => m.r === r && m.i === i);
     [...t.matches].sort((x, y) => x.r - y.r).forEach(m => {
@@ -160,20 +161,57 @@
       if (m.winner && m.winner !== m.a && m.winner !== m.b) { m.winner = null; m.sa = m.sb = ''; }
     });
   }
+  // ---- Swiss: fixed number of rounds, each round pairs teams on similar records, no rematches, byes for odd counts ----
+  const swissTotal = t => Math.max(2, Math.min(10, +t.swissRounds || Math.ceil(Math.log2(Math.max(2, (t.teams || []).length)))));
+  function swissTable(t) {
+    const row = {}; (t.teams || []).forEach((tm, i) => { row[tm.id] = { id: tm.id, seed: i, w: 0, d: 0, opp: [], bye: false }; });
+    (t.matches || []).forEach(m => { const A = row[m.a], B = row[m.b];
+      if (m.bye && m.winner && row[m.winner]) { row[m.winner].w++; row[m.winner].bye = true; return; }
+      if (!A || !B || !m.winner) return; A.opp.push(m.b); B.opp.push(m.a); (m.winner === m.a ? A : B).w++; const d = (+m.sa || 0) - (+m.sb || 0); A.d += d; B.d -= d; });
+    Object.values(row).forEach(r => { r.bh = r.opp.reduce((s, o) => s + (row[o] ? row[o].w : 0), 0); });
+    return row;
+  }
+  function pairSwiss(order, played) {
+    // backtracking: pair the best remaining team with the best opponent it has not met; returns null if impossible
+    const res = []; const used = new Set();
+    const go = () => { const a = order.find(x => !used.has(x)); if (!a) return true; used.add(a);
+      for (const b of order) { if (used.has(b) || played[a].has(b)) continue; used.add(b); res.push([a, b]); if (go()) return true; res.pop(); used.delete(b); }
+      used.delete(a); return false; };
+    return go() ? res : null;
+  }
+  function swissNext(t) {
+    const rd = Math.max(-1, ...t.matches.map(m => m.r)) + 1, row = swissTable(t), played = Object.fromEntries(Object.keys(row).map(k => [k, new Set(row[k].opp)]));
+    let order = Object.values(row).sort((x, y) => (rd === 0 ? 0 : y.w - x.w || y.bh - x.bh || y.d - x.d) || x.seed - y.seed).map(r => r.id), bye = null;
+    if (order.length % 2) { bye = [...order].reverse().find(id => !row[id].bye) || order[order.length - 1]; order = order.filter(id => id !== bye); }
+    let pairs;
+    if (rd === 0) { const h = order.length / 2; pairs = order.slice(0, h).map((id, i) => [id, order[i + h]]); } // seed 1 v middle, etc.
+    else pairs = pairSwiss(order, played) || order.reduce((acc, id, i) => (i % 2 ? acc : acc.concat([[id, order[i + 1]]])), []);
+    let i = 0; pairs.forEach(([a, b]) => t.matches.push(mkM({ br: 'R', r: rd, i: i++, rd: rd + 1, name: 'Round ' + (rd + 1), a, b })));
+    if (bye) t.matches.push(mkM({ br: 'R', r: rd, i: i++, rd: rd + 1, name: 'Round ' + (rd + 1), a: bye, b: null, bye: true, winner: bye }));
+  }
+  function genSwiss(t) { swissNext(t); }
+  function recSwiss(t) {
+    t.matches.forEach(m => { if (m.bye) return; if (m.winner && m.winner !== m.a && m.winner !== m.b) { m.winner = null; m.sa = m.sb = ''; } });
+    const last = Math.max(-1, ...t.matches.map(m => m.r)); if (last < 0 || last + 1 >= swissTotal(t)) return;
+    if (t.matches.filter(m => m.r === last).every(m => m.winner)) swissNext(t);
+  }
   function recRR(t) { t.matches.forEach(m => { m.bye = false; if (m.winner && m.winner !== m.a && m.winner !== m.b) { m.winner = null; m.sa = m.sb = ''; } }); }
-  function recompute(t) { const f = fmtOf(t); if (f === 'double' && t.matches.some(m => m.src)) recDouble(t); else if (f === 'rr') recRR(t); else recSingle(t); }
+  function recompute(t) { const f = fmtOf(t); if (f === 'double' && t.matches.some(m => m.src)) recDouble(t); else if (f === 'rr') recRR(t); else if (f === 'swiss') recSwiss(t); else recSingle(t); }
   const rcount = t => Math.max(0, ...t.matches.map(m => m.r)) + 1;
   const mname = (t, m) => { if (fmtOf(t) !== 'single') return m.name || 'Round ' + (m.r + 1); const R = rcount(t), n = R - m.r; return n === 1 ? 'Final' : n === 2 ? 'Semi-finals' : n === 3 ? 'Quarter-finals' : 'Round ' + (m.r + 1); };
-  const boOf = (t, m) => { const f = fmtOf(t); if (f === 'double') return m.br === 'G' ? t.finalsBo : t.bo; if (f === 'rr') return t.bo; return m.r === rcount(t) - 1 ? t.finalsBo : t.bo; };
+  const boOf = (t, m) => { const f = fmtOf(t); if (f === 'double') return m.br === 'G' ? t.finalsBo : t.bo; if (f === 'rr' || f === 'swiss') return t.bo; return m.r === rcount(t) - 1 ? t.finalsBo : t.bo; };
   const slot = (t, m, s) => { const x = (t.teams || []).find(q => q.id === m[s]); return x ? x.name : (m.bye || m.seed || (fmtOf(t) === 'single' && m.r === 0) ? 'BYE' : 'TBD'); };
   const teamName = (t, id) => ((t.teams || []).find(q => q.id === id) || {}).name || '';
   function standings(t) {
     const row = {}; (t.teams || []).forEach(tm => { row[tm.id] = { team: tm.id, name: tm.name, p: 0, w: 0, l: 0, pf: 0, pa: 0 }; });
+    (t.matches || []).filter(m => m.bye && m.winner && row[m.winner] && fmtOf(t) === 'swiss').forEach(m => { row[m.winner].w++; });
     (t.matches || []).filter(m => m.winner && !m.bye && row[m.a] && row[m.b]).forEach(m => { const A = row[m.a], B = row[m.b], sa = +m.sa || 0, sb = +m.sb || 0; A.p++; B.p++; A.pf += sa; A.pa += sb; B.pf += sb; B.pa += sa; (m.winner === m.a ? A : B).w++; (m.winner === m.a ? B : A).l++; });
+    if (fmtOf(t) === 'swiss') { const sw = swissTable(t); Object.values(row).forEach(r => { r.bh = (sw[r.team] || {}).bh || 0; }); return Object.values(row).sort((x, y) => y.w - x.w || y.bh - x.bh || (y.pf - y.pa) - (x.pf - x.pa) || x.name.localeCompare(y.name)); }
     return Object.values(row).sort((x, y) => y.w - x.w || (y.pf - y.pa) - (x.pf - x.pa) || y.pf - x.pf || x.name.localeCompare(y.name));
   }
   function champion(t) {
     const ms = t.matches || []; if (!ms.length) return null; const f = fmtOf(t);
+    if (f === 'swiss') { const R = swissTotal(t); if (Math.max(-1, ...ms.map(m => m.r)) + 1 < R || !ms.every(m => m.winner)) return null; return standings(t)[0].team; }
     if (f === 'rr') { if (!ms.every(m => m.winner)) return null; const s = standings(t); return s[0] ? s[0].team : null; }
     if (f === 'double') { const g2 = ms.find(m => m.reset); return g2 && g2.winner ? g2.winner : null; }
     const last = ms.find(m => m.r === rcount(t) - 1); return last && last.winner ? last.winner : null;
@@ -183,7 +221,7 @@
     const f = fmtOf(t), vis = (t.matches || []).filter(m => !m.dead && !(m.reset && m.skip));
     const group = (list, key) => { const cols = {}; list.forEach(m => (cols[key(m)] = cols[key(m)] || []).push(m)); return Object.keys(cols).map(Number).sort((x, y) => x - y).map(k => ({ title: cols[k][0].name || mname(t, cols[k][0]), matches: cols[k].sort((x, y) => x.i - y.i) })); };
     if (f === 'single') return [{ title: '', cols: group(vis, m => m.r).map((c, i, all) => ({ ...c, title: mname(t, c.matches[0]) })) }];
-    if (f === 'rr') return [{ title: 'Fixtures', cols: group(vis, m => m.r) }];
+    if (f === 'rr' || f === 'swiss') return [{ title: 'Fixtures', cols: group(vis, m => m.r) }];
     return [['Winners bracket', 'W'], ['Losers bracket', 'L'], ['Grand final', 'G']].map(([title, br]) => ({ title, cols: group(vis.filter(m => m.br === br), m => m.rd) })).filter(s => s.cols.length);
   }
 
@@ -195,7 +233,8 @@
     const lines = [`${t.name} is a ${FORMATS[f].toLowerCase()} Valorant tournament for up to ${teams} teams (${players} players max).`];
     if (f === 'double') lines.push('Every team gets a second chance: lose once and you drop to the lower bracket; lose twice and you\'re out.');
     if (f === 'rr') lines.push('Every team plays every other team; the standings decide the winner.');
-    lines.push(f === 'rr' ? `All matches are best of ${t.bo}.` : `Matches are best of ${t.bo}, and the ${finalName} is best of ${t.finalsBo}.`);
+    if (f === 'swiss') lines.push(`Swiss system: ${swissTotal(t)} rounds, and each round you play a team with a similar record. Nobody is eliminated and you never face the same team twice. The best record after the last round wins.`);
+    lines.push(f === 'rr' || f === 'swiss' ? `All matches are best of ${t.bo}.` : `Matches are best of ${t.bo}, and the ${finalName} is best of ${t.finalsBo}.`);
     const start = t.startDate ? when(t.startDate, tz) : '';
     if (start) lines.push(`Starts ${start}.`);
     lines.push('', 'How it works');
@@ -229,5 +268,5 @@
     const per = (x, y) => ({ rounds: n(x, y), point: !ot && x === 12 && y < 12 || ot && x - y === 1 });
     return { started, ot, a: per(A, B), b: per(B, A), mapsA: need - (+sa || 0), mapsB: need - (+sb || 0), need };
   }
-  g.VT = { GUNS, GUN_LIST, ARMOR, winCond, trackerUrl, trackerLink, awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
+  g.VT = { swissTotal, hasTable, GUNS, GUN_LIST, ARMOR, winCond, trackerUrl, trackerLink, awards, autoDescription, generate, recompute, applySeeding, fmtOf, FORMATS, mname, boOf, slot, standings, champion, sections, rcount, teamName, seedOrder, TZ_LIST, DEF_TZ, okTz, parseTz, toInputTz, fmtTz, when, ics, E, RANKS, ROLES, AGENTS, mapGrad, mapBg, loadMapArt, mapSites, rankPill, rolePill, playerStats, mapStats, mapCards, statsTable, profileHtml };
 })(window);

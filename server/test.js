@@ -376,3 +376,20 @@ test("pick'em: picks validate, lock when a match starts or finishes, and the lea
   assert.equal(JSON.stringify((await J('/api/pickem?tid=tk'))[1]).includes(r.k), false, 'tokens never leak');
   assert.equal((await J('/api/pickem?tid=zzz'))[0], 404);
 });
+
+test('Swiss: pairings never repeat, byes are spread, rounds auto-advance, a champion is crowned', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'public/vt.js'), 'utf8'), ctx = { window: {} }; vm.createContext(ctx); vm.runInContext(src, ctx); const VT = ctx.window.VT;
+  for (const n of [3, 4, 5, 7, 8, 11, 16, 23]) for (let run = 0; run < 30; run++) {
+    const t = { id: 's', name: 'S', format: 'swiss', bo: 1, finalsBo: 1, seeding: 'order', teams: Array.from({ length: n }, (_, i) => ({ id: 't' + i, name: 'T' + i })), players: [], matches: [] };
+    VT.generate(t); const R = VT.swissTotal(t); assert.ok(t.generated !== false);
+    for (let guard = 0; guard < 500; guard++) { const m = t.matches.find(x => !x.winner && x.a && x.b); if (!m) break; const w = Math.random() < .5; m.sa = w ? 13 : 7; m.sb = w ? 7 : 13; m.winner = w ? m.a : m.b; VT.recompute(t); }
+    const rounds = Math.max(...t.matches.map(m => m.r)) + 1; assert.equal(rounds, R, `n=${n}: ${R} rounds`);
+    const seen = new Set(), byes = {};
+    for (const m of t.matches) { if (m.bye) { byes[m.a] = (byes[m.a] || 0) + 1; continue; } const k = [m.a, m.b].sort().join('|'); assert.ok(!seen.has(k), `rematch in n=${n}`); seen.add(k); }
+    if (n % 2) assert.ok(Object.values(byes).every(c => c <= Math.ceil(R / n) + (R > n ? 1 : 0)), 'byes spread out'); else assert.equal(Object.keys(byes).length, 0);
+    for (let r = 0; r < R; r++) { const inR = t.matches.filter(m => m.r === r), teams = new Set(); inR.forEach(m => { [m.a, m.b].filter(Boolean).forEach(x => { assert.ok(!teams.has(x), 'team twice in a round'); teams.add(x); }); }); assert.equal(teams.size, n, 'everyone plays every round'); }
+    assert.ok(VT.champion(t), `champion n=${n}`); assert.equal(VT.champion(t), VT.standings(t)[0].team);
+  }
+  const t2 = { id: 's', name: 'S', format: 'swiss', bo: 1, finalsBo: 1, teams: Array.from({ length: 8 }, (_, i) => ({ id: 't' + i, name: 'T' + i })), players: [], matches: [] }; VT.generate(t2);
+  assert.equal(t2.matches.length, 4, 'only round 1 exists at first'); assert.equal(VT.champion(t2), null);
+});

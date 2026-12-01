@@ -26,7 +26,7 @@ function sanitize(body, mkLogo) {
   for (const t of (Array.isArray(body.tournaments) ? body.tournaments : []).slice(0, 50)) {
     out.push({
       id: str(t.id, 20), name: str(t.name, 100), bo: +t.bo || 1, finalsBo: +t.finalsBo || 1,
-      tz: okTz(t.tz), format: ['single', 'double', 'rr'].includes(t.format) ? t.format : 'single', signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
+      tz: okTz(t.tz), format: ['single', 'double', 'rr', 'swiss'].includes(t.format) ? t.format : 'single', swissRounds: Math.max(0, Math.min(10, +t.swissRounds || 0)), signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
       players: (t.players || []).slice(0, 1000).map(x => ({ id: str(x.id, 20), riotId: str(x.riotId, 40), rank: RANKS.includes(x.rank) ? x.rank : 'Unranked', role: ROLES.includes(x.role) ? x.role : 'Flex', agent: str(x.agent, 20), card: cardId(x.card), party: str(x.party, 40), teamId: x.teamId ? str(x.teamId, 20) : null })), description: str(t.description, 4000), startDate: str(t.startDate, 40),
       stream: httpUrl(t.stream), archived: !!t.archived, championName: str(t.championName, 60),
       rules: str(t.rules, 4000), prizes: str(t.prizes, 1500), waitlist: t.waitlist !== false, checkin: { from: +(t.checkin && t.checkin.from) || 0, to: +(t.checkin && t.checkin.to) || 0 },
