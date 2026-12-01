@@ -193,6 +193,7 @@ const S={
 };
 let cdT=null;
 const LAST={html:null,sc:null};
+const setIf=(el,prop,v)=>{if(el[prop]!==v)el[prop]=v}; // writing an unchanged value still rebuilds the nodes and restarts their animations
 async function go(){ try{
   const d=demo?DEMO:await (await fetch('/api/state')).json(), t=d.tournaments.find(x=>x.id===Q.get('t'))||d.tournaments[0];
   const stage=document.getElementById('stage'),tag=document.getElementById('tag'),tick=document.getElementById('tick'),cast=document.getElementById('cast');
@@ -203,9 +204,9 @@ async function go(){ try{
   // only touch the DOM when something changed, and don't replay the entrance animation for updates inside the same scene (that was the flicker)
   if(html!==LAST.html){stage.classList.toggle('still',sc===LAST.sc);stage.innerHTML=html;LAST.html=html}LAST.sc=sc;
   const full=/class="full/.test(stage.innerHTML), over=!full&&['live','veto','stats','player','wincon'].includes(sc);
-  tag.textContent=t.name; tag.classList.toggle('hide',!(mode==='program'||mode==='auto')||sc==='live'&&false||full);
-  const tk=t.ticker||(t.news||[]).slice(0,3).map(n=>n.title).join('  ·  ');tick.innerHTML=tk?`<span>${E(tk)}</span>`:''; tick.classList.toggle('hide',!tk||!(mode==='program'||mode==='auto'));
-  cast.innerHTML=t.casters?`<b>Casters</b>${E(t.casters)}`:''; cast.classList.toggle('hide',!t.casters||!(mode==='program'||mode==='auto')||!(full||over));
+  setIf(tag,'textContent',t.name); tag.classList.toggle('hide',!(mode==='program'||mode==='auto')||sc==='live'&&false||full);
+  const tk=t.ticker||(t.news||[]).slice(0,3).map(n=>n.title).join('  ·  ');if(tick.dataset.v!==String(tk||'')){tick.dataset.v=String(tk||'');tick.innerHTML=tk?`<span>${E(tk)}</span>`:''} tick.classList.toggle('hide',!tk||!(mode==='program'||mode==='auto'));
+  if(cast.dataset.v!==String(t.casters||'')){cast.dataset.v=String(t.casters||'');cast.innerHTML=t.casters?`<b>Casters</b>${E(t.casters)}`:''} cast.classList.toggle('hide',!t.casters||!(mode==='program'||mode==='auto')||!(full||over));
   clearInterval(cdT); const cd=document.getElementById('cd');
   if(cd){const target=tms(t.startDate,t)||tms((nextM(t)||{}).time,t)||0,two=n=>String(n).padStart(2,'0');const tick2=()=>{const s=Math.max(0,Math.floor((target-Date.now())/1000)),h=document.getElementById('cdh'),mi=document.getElementById('cdm'),se=document.getElementById('cds');if(!h)return;h.textContent=target?two(Math.floor(s/3600)):'--';mi.textContent=target?two(Math.floor(s/60)%60):'--';se.textContent=target?two(s%60):'--'};tick2();cdT=setInterval(tick2,1000)}
  }catch(e){console.error(e)} }
