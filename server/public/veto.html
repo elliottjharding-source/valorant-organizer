@@ -53,8 +53,12 @@ async function load(){try{
 }catch(e){V=null}
   const sig=JSON.stringify([V,M&&[M.a,M.b],T&&T.teams]);if(sig===LAST)return;LAST=sig;const keep={pc:($('#pc')||{}).value,sa:($('#sa')||{}).value,sb:($('#sb')||{}).value,f:document.activeElement&&document.activeElement.id};render();for(const k of ['pc','sa','sb']){const el=$('#'+k);if(el&&keep[k]&&!el.value)el.value=keep[k]}if(keep.f&&$('#'+keep.f))$('#'+keep.f).focus()}
 async function act(body){if(busy)return;busy=true;const to=body._to?'/'+body._to:'';delete body._to;try{const r=await fetch('/api/veto'+to,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mid:MID,k:K,...body})});const j=await r.json();if(!r.ok)toast(j.error||'Error',true);else toast('Done');}finally{busy=false;load()}}
+function subPanel(){
+  if(!(V.roster&&V.roster.length))return '';return `<div class="panel"><h2>Need a substitute?</h2><p>Tell the organisers who is being replaced and who is coming in. They approve it in the admin panel.</p>
+      <div class="fr"><select id="subout"><option value="">Replace…</option>${V.roster.map(r=>`<option value="${E(r.id)}">${E(r.riotId)}</option>`).join('')}</select><input id="subid" class="cd" style="width:200px" maxlength="40" placeholder="Sub Riot ID (Name#TAG)"><input id="subdc" class="cd" style="width:160px" maxlength="60" placeholder="Discord (optional)"><button class="go" id="ssub">Send request</button></div></div>`
+}
 function after(tu,side){
-  if(!tu.done)return '';
+  if(!tu.done)return side?subPanel():'';
   const res=V.result,who=k=>E(nm(k));
   let h='';
   if(res)h+=`<div class="panel" style="border-color:#ffd75a66"><h2>Result confirmed ✓</h2><div style="font-size:34px;font-weight:900">${who('a')} ${res.sa} – ${res.sb} ${who('b')}</div><p style="margin:6px 0 0">Both captains reported the same score. The bracket has been updated.</p></div>`;
@@ -74,11 +78,13 @@ function after(tu,side){
       <div style="display:grid;gap:8px">${V.roster.map(r=>{const d=SD[r.id]||my[r.id]||{};return `<div class="fr" data-pid="${E(r.id)}"><span style="min-width:150px;font-weight:800">${E(r.riotId||'Player')}</span><select class="sa-ag"><option value="">Agent</option>${VT.AGENTS.map(g=>`<option${d.agent===g?' selected':''}>${E(g)}</option>`).join('')}</select>${['k','d','a','acs'].map(f=>`<input class="sc sa-${f}" type="number" min="0" placeholder="${f.toUpperCase()}" value="${d[f]??''}" style="width:70px">`).join('')}</div>`}).join('')}</div>
       <p style="margin:10px 0 0"><button class="go" id="sst">Save stats</button></p></div>`;
   }
+  if(side)h+=subPanel();
   return h;
 }
 const SD={};
 document.addEventListener('input',e=>{const row=e.target.closest&&e.target.closest('[data-pid]');if(!row)return;SD[row.dataset.pid]={agent:row.querySelector('.sa-ag').value,k:row.querySelector('.sa-k').value,d:row.querySelector('.sa-d').value,a:row.querySelector('.sa-a').value,acs:row.querySelector('.sa-acs').value}});
-function render(){const app=$('#app');
+function render(){const app=$('#app');if(document.activeElement&&/^sub/.test(document.activeElement.id||''))return; // don't wipe the substitute form while typing
+
   if(!V||!M){app.innerHTML='<div class="empty"><h2>Veto not found</h2>This link may be wrong, or the organiser has not opened the veto yet.</div>';return}
   document.title=`Map veto · ${nm('a')} vs ${nm('b')}`;
   const side=V.side,tu=V.turn,ca=col('a','#4aa8ff'),cb=col('b','#ff4655'),used=new Set(V.steps.filter(s=>s.map).map(s=>s.map));
@@ -97,6 +103,7 @@ function render(){const app=$('#app');
    ${b}${after(tu,side)}<div class="grid">${cards}</div><h3>Order</h3><div class="steps">${V.steps.map((s,i)=>`<div class="st ${s.act} ${(!tu.done&&tu.i===i)?'cur':''}"><span class="k">${s.act}</span><span class="m">${s.map?E(s.map):'—'}</span><span class="mut">${s.team?E(nm(s.team)):s.act==='decider'?'remaining map':''}</span></div>`).join('')}</div>`;}
 document.addEventListener('click',async e=>{
   if(e.target.id==='spc'){const code=($('#pc').value||'').trim();if(code)act({_to:'code',code});return}
+  if(e.target.id==='ssub'){const body={mid:MID,k:K,out:$('#subout').value,riotId:$('#subid').value,discord:$('#subdc').value};fetch('/api/veto/sub',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(async r=>{const j=await r.json();toast(r.ok?'Request sent to the organisers':(j.error||'Error'),!r.ok);if(r.ok){$('#subid').value='';$('#subdc').value=''}});return}
   if(e.target.id==='sst'){const rows=[...document.querySelectorAll('[data-pid]')].map(r=>({pid:r.dataset.pid,agent:r.querySelector('.sa-ag').value,k:r.querySelector('.sa-k').value,d:r.querySelector('.sa-d').value,a:r.querySelector('.sa-a').value,acs:r.querySelector('.sa-acs').value}));act({_to:'stats',rows});return}
   if(e.target.id==='srep'){act({_to:'report',sa:$('#sa').value,sb:$('#sb').value});return}
 const sb=e.target.closest('[data-side]');if(sb){act({type:'side',side:sb.dataset.side});return}

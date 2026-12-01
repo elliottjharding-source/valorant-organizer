@@ -451,3 +451,24 @@ test('prize payouts are sanitised and published', async () => {
   const t = (await J('/api/state'))[1].tournaments.find(x => x.id === 'tpay'); assert.equal(t.payouts.length, 2); assert.equal(t.payouts[0].paid, true); assert.equal(t.payouts[1].paid, true);
   for (const p of ['/recap.html', '/card.html', '/promo.html']) assert.equal((await fetch(B + p)).status, 200, p);
 });
+
+test('substitute requests and player profile edits', async () => {
+  await publish([{ id: 'tsb', name: 'Subs', signupsOpen: true, teams: [team('a', 'A'), team('b', 'B')], players: [{ id: 'sp1', riotId: 'Ann#OCE', teamId: 'a' }], matches: [{ id: 'sm1', r: 0, i: 0, a: 'a', b: 'b' }] }]);
+  const [, e] = await post('/api/admin/veto/open', { mid: 'sm1', tid: 'tsb', pool: ['Bind', 'Haven', 'Lotus'], steps: [{ act: 'ban', team: 'a' }, { act: 'ban', team: 'b' }, { act: 'decider' }] }, ADM);
+  const sub = (k, body) => post('/api/veto/sub', { mid: 'sm1', k, ...body });
+  assert.equal((await sub('nope', { out: 'sp1', riotId: 'Sub#OCE' }))[0], 403);
+  assert.equal((await sub(e.tokA, { out: 'zzz', riotId: 'Sub#OCE' }))[0], 400, 'must be on your roster');
+  assert.equal((await sub(e.tokA, { out: 'sp1', riotId: 'bad id' }))[0], 400);
+  assert.equal((await sub(e.tokA, { out: 'sp1', riotId: 'Sub#OCE', discord: 'sub' }))[0], 200);
+  assert.equal((await J('/api/admin/veto-subs', { headers: { 'x-forwarded-for': '1.2.3.4' } }))[0], 401);
+  const [, l] = await J('/api/admin/veto-subs', { headers: ADM }); assert.equal(l.length, 1); assert.equal(l[0].outName, 'Ann#OCE'); assert.equal(l[0].teamId, 'a');
+  assert.equal((await J('/api/admin/veto-subs/' + l[0].id, { method: 'DELETE', headers: ADM }))[0], 200); assert.equal((await J('/api/admin/veto-subs', { headers: ADM }))[1].length, 0);
+  // profile edit through the personal link (pending signup)
+  const [, su] = await post('/api/signups', { tid: 'tsb', riotId: 'Prof#OCE1', discord: 'pf', rank: 'Gold', role: 'Flex' });
+  const me0 = (await J('/api/me?k=' + su.me))[1]; assert.equal(me0.profile.role, 'Flex');
+  assert.equal((await post('/api/me/profile', { k: su.me, role: 'Duelist', agent: 'Jett', proof: 'https://i.imgur.com/x.png' }))[0], 200);
+  assert.equal((await post('/api/me/profile', { k: 'bad', role: 'Duelist' }))[0], 404);
+  const me1 = (await J('/api/me?k=' + su.me))[1]; assert.deepEqual(me1.profile, { role: 'Duelist', agent: 'Jett', proof: 'https://i.imgur.com/x.png' });
+  await post('/api/me/profile', { k: su.me, agent: 'Notanagent', proof: 'javascript:1' }); const me2 = (await J('/api/me?k=' + su.me))[1]; assert.equal(me2.profile.agent, ''); assert.equal(me2.profile.proof, '');
+  assert.equal((await J('/api/admin/profiles', { headers: ADM }))[1][su.me].role, 'Duelist');
+});

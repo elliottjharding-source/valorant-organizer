@@ -43,7 +43,13 @@ function render(){const a=$('#app');
     return `<div class="mt"><div class="n"><b>vs ${E(m.opponent)}</b><small>${E(m.round)}${m.time?' · '+E(VT.when(m.time,tz())):''}</small></div>${m.live?'<span class="pill2 lv">● Live</span>':m.done?`<span class="pill2 ${m.won?'ok':''}">${m.won?'Won':'Lost'} ${E(m.score)}</span>`:''}${m.veto&&!m.done?`<a class="btn red" href="/veto.html?m=${E(m.id)}">Map veto</a>`:''}${ics?`<a class="btn" download="match.ics" href="${ics}">📅 Calendar</a>`:''}</div>`}).join('')}<p class="mut" style="margin:10px 0 0;font-size:13px">Captains get their private veto link by Discord. Everyone can watch the public veto page.</p></div>`:'';
   a.innerHTML=`<div class="top"><img src="/icon.png" alt=""><b>MY PAGE</b><a href="/">Tournament page →</a></div>
    <div class="card"><h1>${E(D.riotId)}</h1><div class="mut" style="margin-bottom:10px">${E(t.name)}${t.startDate?' · starts '+E(VT.when(t.startDate,tz())):''}</div><span class="pill2 ${st[1]}">${st[0]}</span>${D.status==='pending'?'<p class="mut" style="margin:10px 0 0">The organiser confirms players and builds the teams. This page updates automatically.</p>':''}</div>
-   ${ci}${teamCard}${ml}<p class="mut" style="font-size:12px;text-align:center">This link is private to you — don't share it. Bookmark it to check in and find your matches.</p>`;
-  const b=$('#cib');if(b)b.onclick=checkin;}
+   ${ci}${teamCard}${ml}${profileCard()}<p class="mut" style="font-size:12px;text-align:center">This link is private to you — don't share it. Bookmark it to check in and find your matches.</p>`;
+  const b=$('#cib');if(b)b.onclick=checkin;const sp=$('#psave');if(sp)sp.onclick=saveProfile;}
+function profileCard(){const p=D.profile||{};return `<div class="card"><h2>Your profile</h2><p class="mut" style="margin:0 0 10px">Update how the organisers and the overlay see you.</p>
+  <div class="two" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label>Role<select id="prole">${VT.ROLES.map(r=>`<option ${p.role===r?'selected':''}>${E(r)}</option>`).join('')}</select></label>
+  <label>Main agent<select id="pagent"><option value="">—</option>${VT.AGENTS.map(a=>`<option ${p.agent===a?'selected':''}>${E(a)}</option>`).join('')}</select></label></div>
+  <label style="display:block;margin-top:10px">Rank proof link (screenshot)<input id="pproof" type="url" value="${E(p.proof||'')}" placeholder="https://…" style="width:100%"></label>
+  <p style="margin:12px 0 0"><button class="btn" id="psave">Save profile</button> <span id="pmsg" class="mut"></span></p></div>`}
+async function saveProfile(){const r=await fetch('/api/me/profile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:K,role:$('#prole').value,agent:$('#pagent').value,proof:$('#pproof').value})}),j=await r.json();$('#pmsg').textContent=r.ok?'Saved ✓':(j.error||'Error')}
 load();new EventSource('/api/events').addEventListener('update',load);setInterval(load,30000);
 </script></body></html>

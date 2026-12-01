@@ -27,6 +27,9 @@ function createVeto({ dataDir, getDb, persist, broadcast, onDone, onCode }) {
   let store = {};
   try { store = JSON.parse(fs.readFileSync(FILE, 'utf8')) || {}; } catch {}
   const save = () => { fs.writeFileSync(FILE + '.tmp', JSON.stringify(store)); fs.renameSync(FILE + '.tmp', FILE); };
+  // substitute requests from captains (admin approves in the Players tab)
+  const SUBS = path.join(dataDir, 'subs.json'); let subs = []; try { subs = JSON.parse(fs.readFileSync(SUBS, 'utf8')) || []; } catch {}
+  const saveSubs = () => { fs.writeFileSync(SUBS + '.tmp', JSON.stringify(subs)); fs.renameSync(SUBS + '.tmp', SUBS); };
   const pub = e => ({ steps: e.steps.map(s => ({ act: s.act, team: s.team, map: s.map, sideTeam: s.sideTeam, side: s.side })) });
   // keep the published state in sync with captain vetoes (they win over whatever the admin last pushed)
   function overlay(tournaments) {
@@ -75,6 +78,19 @@ function createVeto({ dataDir, getDb, persist, broadcast, onDone, onCode }) {
       e.at = Date.now(); save(); broadcast();
       return h.json(200, { ok: true, matched: !!e.result, dispute: !!e.dispute }), true;
     }
+    if (p === '/api/veto/sub' && req.method === 'POST') {
+      if (h.over('veto4', h.ip, 20, 3600e3)) return h.json(429, { error: 'Slow down.' }), true;
+      const b = JSON.parse(await h.readBody(req, 3e3)), e = store[str(b.mid, 20)];
+      if (!e) return h.json(404, { error: 'No captain veto for this match.' }), true;
+      const side = sideOf(e, b.k); if (!side) return h.json(403, { error: 'This link is view-only.' }), true;
+      const out = rosterOf(e, side).find(r => r.id === str(b.out, 20)), riotId = str(b.riotId, 40).trim();
+      if (!out) return h.json(400, { error: 'Pick which player is being replaced.' }), true;
+      if (!/^.{1,32}#[A-Za-z0-9]{2,8}$/.test(riotId)) return h.json(400, { error: 'Enter the substitute\'s Riot ID as Name#TAG.' }), true;
+      if (subs.filter(x => x.mid === e.mid && x.side === side).length >= 3) return h.json(400, { error: 'Too many pending requests for this match.' }), true;
+      let teamId = null; for (const t of getDb().tournaments || []) { const m = (t.matches || []).find(x => x.id === e.mid); if (m) teamId = m[side]; }
+      subs.push({ id: crypto.randomBytes(5).toString('hex'), tid: e.tid, mid: e.mid, side, teamId, out: out.id, outName: out.riotId, riotId, discord: str(b.discord, 60).trim(), note: str(b.note, 200).trim(), at: Date.now() }); saveSubs();
+      return h.json(200, { ok: true }), true;
+    }
     if (p === '/api/veto/stats' && req.method === 'POST') {
       if (h.over('veto3', h.ip, 60, 600e3)) return h.json(429, { error: 'Slow down.' }), true;
       const b = JSON.parse(await h.readBody(req, 8e3)), e = store[str(b.mid, 20)];
@@ -113,6 +129,8 @@ function createVeto({ dataDir, getDb, persist, broadcast, onDone, onCode }) {
     if (p.startsWith('/api/admin/veto')) {
       if (!h.admin()) return true;
       if (p === '/api/admin/vetos' && req.method === 'GET') return h.json(200, store), true;
+      if (p === '/api/admin/veto-subs' && req.method === 'GET') return h.json(200, subs), true;
+      { const dm = p.match(/^\/api\/admin\/veto-subs\/([a-f0-9]{10})$/); if (dm && req.method === 'DELETE') { subs = subs.filter(x => x.id !== dm[1]); saveSubs(); return h.json(200, { ok: true }), true; } }
       const b = req.method === 'POST' ? JSON.parse(await h.readBody(req, 2e4)) : {};
       const mid = str(b.mid, 20);
       if (p === '/api/admin/veto/open' && req.method === 'POST') {

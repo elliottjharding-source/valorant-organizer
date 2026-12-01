@@ -121,6 +121,8 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
   const histList = () => { try { return fs.readdirSync(HIST).filter(f => /^\d+\.json$/.test(f)).sort().reverse().map(f => { const id = f.replace('.json', ''); let sum = {}; try { const d = JSON.parse(fs.readFileSync(path.join(HIST, f), 'utf8')); sum = { tournaments: (d.list || []).length, names: (d.list || []).map(t => t.name).slice(0, 4), players: (d.list || []).reduce((a, t) => a + (t.players || []).length, 0), teams: (d.list || []).reduce((a, t) => a + (t.teams || []).length, 0), matches: (d.list || []).reduce((a, t) => a + (t.matches || []).filter(m => m.winner && !m.bye).length, 0) }; } catch {} return { id, at: +id, size: fs.statSync(path.join(HIST, f)).size, ...sum }; }); } catch { return []; } };
   // player check-ins: token -> timestamp (the organizer panel mirrors these into the players)
   const CHECKINS = path.join(dataDir, 'checkins.json'); let checkins = {}; try { checkins = JSON.parse(fs.readFileSync(CHECKINS, 'utf8')) || {}; } catch {}
+  const PROFILES = path.join(dataDir, 'profiles.json'); let profiles = {}; try { profiles = JSON.parse(fs.readFileSync(PROFILES, 'utf8')) || {}; } catch {}
+  const saveProfiles = () => { fs.writeFileSync(PROFILES + '.tmp', JSON.stringify(profiles)); fs.renameSync(PROFILES + '.tmp', PROFILES); };
   const saveCheckins = () => { fs.writeFileSync(CHECKINS + '.tmp', JSON.stringify(checkins)); fs.renameSync(CHECKINS + '.tmp', CHECKINS); };
   const readOrg = () => { try { return JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')) || { list: [] }; } catch { return { list: [] }; } };
   // find a player's token in pending signups or in the organizer's players
@@ -268,7 +270,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         if (over('me', ip, 240, 600e3)) return json(429, { error: 'Slow down.' });
         const w = whoIs(new URL(req.url, 'http://x').searchParams.get('k')); if (!w) return json(404, { error: 'This link is not valid (or has expired).' });
         const t = w.t, now = Date.now(), ci = t.checkin || {}, tok = w.kind === 'signup' ? w.sg.token : w.pl.token;
-        const out = { riotId: w.riotId, tournament: { id: t.id, name: t.name, tz: t.tz, startDate: t.startDate, format: t.format }, status: w.kind === 'signup' ? (w.sg.waitlist ? 'waitlist' : 'pending') : 'confirmed',
+        const src = w.kind === 'signup' ? w.sg : w.pl, pr0 = profiles[tok] || {}, out = { profile: { role: pr0.role ?? src.role ?? 'Flex', agent: pr0.agent ?? src.agent ?? '', proof: pr0.proof ?? src.proof ?? '' }, riotId: w.riotId, tournament: { id: t.id, name: t.name, tz: t.tz, startDate: t.startDate, format: t.format }, status: w.kind === 'signup' ? (w.sg.waitlist ? 'waitlist' : 'pending') : 'confirmed',
           checkin: { configured: !!(ci.from || ci.to), open: !!((ci.from || ci.to) && now >= (ci.from || 0) && (!ci.to || now <= ci.to)), from: ci.from || 0, to: ci.to || 0, done: checkins[tok] || 0 }, team: null, matches: [] };
         if (w.kind === 'player' && w.pl.teamId) {
           const team = (t.teams || []).find(x => x.id === w.pl.teamId);
@@ -279,6 +281,19 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
           }
         }
         return json(200, out);
+      }
+      if (p === '/api/admin/profiles' && req.method === 'GET') { if (!admin()) return; return json(200, profiles); }
+      if (p === '/api/me/profile' && req.method === 'POST') {
+        if (over('profile', ip, 30, 600e3)) return json(429, { error: 'Slow down.' });
+        const b = JSON.parse(await readBody(req, 2e3)), w = whoIs(b.k); if (!w) return json(404, { error: 'This link is not valid.' });
+        const tok = w.kind === 'signup' ? w.sg.token : w.pl.token, pr = profiles[tok] = profiles[tok] || {};
+        if (b.role !== undefined) pr.role = ROLES.includes(b.role) ? b.role : 'Flex';
+        if (b.agent !== undefined) pr.agent = VTs && VTs.AGENTS.includes(b.agent) ? b.agent : '';
+        if (b.proof !== undefined) pr.proof = httpUrl(str(b.proof, 300).trim());
+        if (b.card !== undefined) pr.card = cardId(b.card);
+        pr.at = Date.now(); saveProfiles();
+        if (w.kind === 'signup') { Object.assign(w.sg, { role: pr.role ?? w.sg.role, agent: pr.agent ?? w.sg.agent, proof: pr.proof ?? w.sg.proof, card: pr.card ?? w.sg.card }); persist(); }
+        broadcast(); return json(200, { ok: true, profile: pr });
       }
       if (p === '/api/me/checkin' && req.method === 'POST') {
         if (over('checkin', ip, 60, 600e3)) return json(429, { error: 'Slow down.' });

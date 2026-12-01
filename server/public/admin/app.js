@@ -27,7 +27,16 @@ async function syncCheckins() {
     if (changed) { const a = document.activeElement; if (!(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) render(); else save(); }
   } catch {}
 }
-setInterval(() => { if (!document.hidden) syncCheckins(); }, 20000);
+async function syncProfiles() {
+  try {
+    const map = await api('/api/admin/profiles'); let changed = false;
+    for (const t of S.list) for (const p of t.players) { const pr = p.token && map[p.token]; if (!pr) continue; for (const k of ['role', 'agent', 'proof', 'card']) if (pr[k] !== undefined && p[k] !== pr[k]) { p[k] = pr[k]; changed = true; } }
+    if (changed) { const a = document.activeElement; if (!(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) render(); else save(); }
+  } catch {}
+}
+let subsList = [];
+async function loadSubs() { try { const l = await api('/api/admin/veto-subs'); if (JSON.stringify(l) !== JSON.stringify(subsList)) { subsList = l; if (S.tab === 'players') render(); } } catch {} }
+setInterval(() => { if (!document.hidden) { syncCheckins(); syncProfiles(); loadSubs(); } }, 20000);
 async function cvNotify(mid) {
   save(); await new Promise(r => setTimeout(r, 800));
   try { const r = await api('/api/admin/discord/veto-notify', { method: 'POST', body: JSON.stringify({ mid }) });
@@ -304,6 +313,7 @@ const views = {
     const rows = [...t.players].sort((a, b) => (a.teamId ? 1 : 0) - (b.teamId ? 1 : 0) || VT.RANKS.indexOf(b.rank) - VT.RANKS.indexOf(a.rank)).map(p => `<tr><td><input type="checkbox" data-change="psel" data-id="${p.id}" ${sel.has(p.id) ? 'checked' : ''}></td>
       <td><b>${esc(p.riotId)}</b>${VT.trackerLink(p.riotId)}</td><td>${VT.rankPill(p.rank)}</td><td>${VT.rolePill(p.role)}</td><td><input value="${esc(p.party || '')}" data-change="pparty" data-id="${p.id}" placeholder="—" style="width:110px"> ${pkey(p) ? `<span class="pill">${PNAME[Math.min(sz[pkey(p)], 5)] || ''}</span>` : ''}</td><td class="mut">${esc(p.discord)} ${p.discordId ? '<span class="pill pill-on" title="Verified through Discord">✓</span>' : ''}</td><td>${p.checkedIn ? '<span class="pill pill-on" title="' + esc(new Date(p.checkedIn).toLocaleString()) + '">✓ in</span>' : (t.checkinFrom || t.checkinTo ? '<span class="pill">—</span>' : '')}${p.token ? ` <button class="btn sm" data-act="copyMe" data-t="${esc(p.token)}" title="Copy this player's private page link">🔗</button>` : ''}</td><td>${trackerCell(p)}</td><td><select data-change="assign" data-id="${p.id}">${teamOpts(p.teamId)}</select></td><td><button class="btn sm" data-act="delPlayer" data-id="${p.id}">✕</button></td></tr>`).join('');
     return `<div class="page-h"><h1>Players</h1><span class="mut">${t.players.length} total · ${t.players.filter(p => !p.teamId).length} without a team</span></div>
+      ${subsList.length ? `<div class="card" style="border-color:var(--amb)"><h2>Substitute requests (${subsList.length})</h2>${subsList.map(x => `<div class="team"><div class="grow"><b>${esc(x.riotId)}</b> <span class="mut">replaces</span> <b>${esc(x.outName)}</b>${x.discord ? ` <span class="mut">· ${esc(x.discord)}</span>` : ''}<small>${esc(new Date(x.at).toLocaleString())}${x.note ? ' · ' + esc(x.note) : ''}</small></div><button class="btn sm red" data-act="subApprove" data-id="${x.id}">Approve</button><button class="btn sm" data-act="subDismiss" data-id="${x.id}">Dismiss</button></div>`).join('')}</div>` : ''}
       <div class="card"><div class="row"><h2 class="grow" style="margin:0">Signups inbox (${pend.length})</h2><button class="btn sm" data-act="fetchSignups">Refresh</button><button class="btn sm red" data-act="acceptAll" ${pend.length ? '' : 'disabled'}>Accept all</button></div>
         ${pend.length ? pend.map(x => `<div class="team"><div class="avatar">${esc(x.riotId[0])}</div><div class="grow"><b>${esc(x.riotId)}</b>${VT.trackerLink(x.riotId)} ${VT.rankPill(x.rank)}${x.proof ? ` <a href="${esc(x.proof)}" target="_blank" rel="noopener" title="Rank screenshot">📷</a>` : ''} ${VT.rolePill(x.role)}${x.waitlist ? ' <span class="pill" style="background:#3a3016;color:var(--amb)">waitlist</span>' : ''}${x.checkedIn ? ' <span class="pill pill-on">✓ checked in</span>' : ''}${x.discordId ? ' <span class="pill pill-on">✓ Discord</span>' : ''}${x.party ? ` <span class="pill">party · ${esc(x.party)}</span>` : ''}<small>${esc(x.discord)}${x.agent ? ' · main ' + esc(x.agent) : ''}${x.note ? ' · ' + esc(x.note) : ''}</small></div>
           <button class="btn sm red" data-act="acceptSignup" data-id="${x.id}">Accept</button><button class="btn sm" data-act="rejectSignup" data-id="${x.id}">Reject</button></div>`).join('') : `<p class="mut" style="margin:10px 0 0">No pending signups. ${t.signupsOpen ? 'Players sign up on the public site.' : 'Signups are closed — open them in Settings.'}</p>`}</div>
@@ -730,6 +740,11 @@ const changes = {
   assign: el => { const p = cur().players.find(x => x.id === el.dataset.id); p.teamId = el.value || null; render(); },
   apfield: el => { const a = ap(cur()); const k = el.dataset.k; a[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value; save(); render(); setTimeout(apTick, 300); },
   payoutsText: el => { cur().payouts = el.value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(a => a[0]).slice(0, 12).map(([place, amount, winner, paid]) => ({ place, amount: amount || '', winner: winner || '', paid: /^paid/i.test(paid || '') })); save(); },
+  subApprove: async d => { const x = subsList.find(q => q.id === d.id); if (!x) return; const t = S.list.find(q => q.id === x.tid) || cur(), out = t.players.find(p => p.id === x.out);
+    if (t.players.some(p => p.riotId.toLowerCase() === x.riotId.toLowerCase())) { if (!confirm(x.riotId + ' is already a player. Move them onto the team instead?')) return; const ex = t.players.find(p => p.riotId.toLowerCase() === x.riotId.toLowerCase()); ex.teamId = x.teamId || (out && out.teamId) || null; }
+    else t.players.push({ id: uid(), riotId: x.riotId, discord: x.discord || '', rank: out ? out.rank : 'Unranked', role: out ? out.role : 'Flex', agent: '', party: '', teamName: '', discordId: '', token: '', checkedIn: 0, teamId: x.teamId || (out && out.teamId) || null });
+    if (out) out.teamId = null; try { await api('/api/admin/veto-subs/' + x.id, { method: 'DELETE' }); } catch {} subsList = subsList.filter(q => q.id !== x.id); render(); toast('Substitute approved: ' + x.riotId + ' is on the team'); },
+  subDismiss: async d => { try { await api('/api/admin/veto-subs/' + d.id, { method: 'DELETE' }); } catch {} subsList = subsList.filter(q => q.id !== d.id); render(); },
   payoutWinner: () => { const t = cur(), ch = VT.champion(t); if (!ch) return toast('No champion yet'); t.payouts = t.payouts || []; const f = t.payouts.find(x => /^1/.test(x.place)) || (t.payouts.unshift({ place: '1st', amount: '', winner: '', paid: false }), t.payouts[0]); f.winner = VT.teamName(t, ch); render(); },
   sponsorsText: el => { cur().sponsors = el.value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(a => a[0]).slice(0, 12).map(([name, url, logo]) => ({ name, url: url || '', logo: logo || '' })); render(); },
   logoFile: el => { const f = el.files[0], i = +el.dataset.i; if (!f) return; if (f.size > 8e6) return toast('That image is too big'); const fr = new FileReader();
@@ -775,5 +790,5 @@ setTimeout(syncVetos, 1500);
   const info = await D.info().catch(() => ({ urls: [] }));
   hostInfo = { running: true, port: info.port, urls: info.urls || [], autostart: false };
   S.site = { url: location.origin, key: D.key(), auto: true, local: true };
-  pushNow(true); render(); loadPending(true); checkStorage(); syncCheckins();
+  pushNow(true); render(); loadPending(true); checkStorage(); syncCheckins(); syncProfiles(); loadSubs();
 })();
