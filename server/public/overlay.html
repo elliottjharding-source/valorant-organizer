@@ -91,6 +91,12 @@ body.nobg .full{background:transparent}body.nobg .full::before{display:none}
 #wc .mid{background:linear-gradient(180deg,#0a141dd6,#0a141df5),var(--mapbg,none) center/cover,#0a141d;text-align:center;padding:14px 10px;display:flex;flex-direction:column;justify-content:center;gap:6px}#wc .mid .k{font-size:14px;letter-spacing:6px;color:var(--mut);font-weight:800}
 #wc .mid .big{font-size:84px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}#wc .mid .big i{color:var(--mut);font-style:normal;padding:0 10px}
 #wc .need{font-size:20px;font-weight:800;letter-spacing:1px;text-transform:uppercase;border-top:1px solid #ffffff18;padding-top:6px}#wc .need b{color:var(--red,#ff4655)}#wc .pt{display:inline-block;background:#ff4655;color:#fff;padding:1px 10px;border-radius:4px;font-size:14px;letter-spacing:3px;margin-left:6px}
+/* sponsor strip + lower third */
+#spons{position:absolute;left:32px;bottom:70px;display:flex;align-items:center;gap:16px;background:linear-gradient(90deg,#0a1520f2,#0a1520b0);padding:10px 30px 10px 22px;clip-path:polygon(0 0,100% 0,calc(100% - 14px) 100%,0 100%);box-shadow:inset 0 1px 0 #ffffff1a;min-height:64px}
+#spons small{font-size:15px;letter-spacing:6px;color:var(--mut);font-weight:800;text-transform:uppercase}#spons img{height:46px;max-width:240px;object-fit:contain}#spons b{font-size:30px;letter-spacing:3px;text-transform:uppercase}
+#lt{position:absolute;left:70px;bottom:168px;min-width:560px;padding:18px 54px 18px 40px;background:var(--panel);box-shadow:inset 0 1px 0 #ffffff1a;clip-path:polygon(0 0,calc(100% - 26px) 0,100% 100%,0 100%)}
+#lt::before{content:"";position:absolute;left:0;top:0;bottom:0;width:10px;background:var(--b);box-shadow:0 0 18px var(--b)}
+#lt b{display:block;font-size:64px;font-weight:900;letter-spacing:4px;text-transform:uppercase;line-height:1}#lt span{display:block;margin-top:6px;font-size:28px;letter-spacing:5px;color:var(--mut);text-transform:uppercase;font-weight:700}
 /* player card */
 #pcard .pcmini{width:104px;height:104px;border-radius:10px;border:3px solid var(--c);box-shadow:0 0 18px var(--c);object-fit:cover;flex:none}.ava img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
 #pcard{position:absolute;left:70px;bottom:100px;width:1120px;background:linear-gradient(110deg,#16293b,#0b1620);border-left:10px solid var(--c);box-shadow:0 10px 26px #000b;padding:26px 34px}
@@ -99,7 +105,7 @@ body.nobg .full{background:transparent}body.nobg .full::before{display:none}
 .pc-t{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}.pc-t div{background:#0a141d;border-top:3px solid #ffffff22;padding:12px 16px}.pc-t b{display:block;font-size:44px;font-variant-numeric:tabular-nums}.pc-t span{font-size:13px;color:var(--mut);letter-spacing:3px;text-transform:uppercase}
 </style><link rel="stylesheet" href="/overlay-v2.css"></head><body>
 <script src="/vt.js"></script>
-<div id="stage"></div><div id="tag" class="hide"></div><div id="cast" class="hide"></div><div id="tick" class="hide"></div>
+<div id="stage"></div><div id="spons" class="hide"></div><div id="tag" class="hide"></div><div id="cast" class="hide"></div><div id="tick" class="hide"></div>
 <script>
 /* One full-screen (1920x1080) browser source does everything:
      /overlay.html?t=<tournamentId>&mode=program      <- switched from the organizer's Broadcast tab
@@ -143,11 +149,12 @@ const short=s=>String(s||'').split('#')[0];
 const GC={Sidearm:'#8b97a3',SMG:'#2fd0c8',Shotgun:'#f5b942',Rifle:'#ff4655',Sniper:'#b77bff','Machine gun':'#3ddc97',Melee:'#556'};
 const gunCls=g=>{for(const [k,v] of Object.entries(VT.GUNS))if(v.includes(g))return k;return ''};
 function wincon(t,m){if(!m)return '';const c=m.cur||{},w=VT.winCond(c.ra,c.rb,m.sa,m.sb,bo(t,m)),lo=c.loadout||{},sd=sideOf(t,m);
+  const ec=c.econ||{},k1=v=>v===''||v==null?'':(+v>=1000?(Math.round(+v/100)/10)+'k':String(+v)),eco=(ec.a!==''&&ec.a!=null||ec.b!==''&&ec.b!=null)?`<div class="need" style="color:var(--mut)">Economy: ${E(short(name(t,m.a)))} <b>${E(k1(ec.a)||'-')}</b> · ${E(short(name(t,m.b)))} <b>${E(k1(ec.b)||'-')}</b></div>`:'';
   const col2=(id,k)=>`<div class="tcol ${k}" style="--c:${col(t,id,k==='a'?'#4aa8ff':'#ff4655')}"><div class="th">${logo(t,id,40)}<span>${E(name(t,id))}</span>${sd?`<span class="side ${sd[k]==='ATK'?'atk':'def'}">${sd[k]}</span>`:''}</div>
     ${t.players.filter(p=>p.teamId===id).slice(0,5).map(p=>{const l=lo[p.id]||{},gc=gunCls(l.gun);return `<div class="pr"><span style="display:flex;align-items:center;gap:10px">${(m.stats&&m.stats[p.id]&&m.stats[p.id].agent)||p.agent?VT.agentIcon((m.stats&&m.stats[p.id]&&m.stats[p.id].agent)||p.agent,34):''}${E(short(p.riotId))}</span><span style="display:flex;align-items:center">${l.armor?`<span class="arm" title="${E(l.armor)}">${l.armor==='Heavy shield'?'🛡🛡':'🛡'}</span>`:''}<span class="gun${l.gun?'':' none'}" style="--g:${GC[gc]||'#556'}">${E(l.gun||'—')}</span></span></div>`}).join('')}</div>`;
   const line=(k,id)=>{const x=w[k];return `<div class="need">${E(short(name(t,id)))}: ${w.started?`<b>${x.rounds}</b> round${x.rounds>1?'s':''} to ${w.ot?'win (OT)':'win map'}`:'first to <b>13</b>'}${w.started&&x.point?'<span class="pt">MAP POINT</span>':''}</div>`};
   const ser=bo(t,m)>1?`<div class="need" style="color:var(--mut)">Series: ${E(short(name(t,m.a)))} needs <b>${Math.max(0,w.mapsA)}</b> · ${E(short(name(t,m.b)))} needs <b>${Math.max(0,w.mapsB)}</b> map${w.need>1?'s':''}</div>`:'';
-  return `<div id="wc" class="fade" style="--a:${col(t,m.a,'#4aa8ff')};--b:${col(t,m.b,'#ff4655')}">${col2(m.a,'a')}<div class="mid" style="--mapbg:${c.map?VT.mapBg(c.map,'wide'):'none'}"><div class="k">${E(c.map||rn(t,m)).toUpperCase()}${w.ot?' · OVERTIME':''}</div><div class="big">${E(w.started?c.ra:0)}<i>:</i>${E(w.started?c.rb:0)}</div><div class="k">WIN CONDITION</div>${line('a',m.a)}${line('b',m.b)}${ser}</div>${col2(m.b,'b')}</div>`}
+  return `<div id="wc" class="fade" style="--a:${col(t,m.a,'#4aa8ff')};--b:${col(t,m.b,'#ff4655')}">${col2(m.a,'a')}<div class="mid" style="--mapbg:${c.map?VT.mapBg(c.map,'wide'):'none'}"><div class="k">${E(c.map||rn(t,m)).toUpperCase()}${w.ot?' · OVERTIME':''}</div><div class="big">${E(w.started?c.ra:0)}<i>:</i>${E(w.started?c.rb:0)}</div><div class="k">WIN CONDITION</div>${line('a',m.a)}${line('b',m.b)}${eco}${ser}</div>${col2(m.b,'b')}</div>`}
 function scorebug(t,m){const c=m.cur||{},rounds=c.ra!==''&&c.ra!=null,bigA=rounds?c.ra:m.sa,bigB=rounds?c.rb:m.sb,need=Math.ceil(bo(t,m)/2),sd=sideOf(t,m);
   const pips=w=>bo(t,m)>1?`<span class="pips">${Array.from({length:need},(_,i)=>`<span class="pip ${i<w?'on':''}"></span>`).join('')}</span>`:'';
   const side=k=>sd?`<span class="side ${sd[k]==='ATK'?'atk':'def'}">${sd[k]}</span>`:'';
@@ -176,6 +183,7 @@ const S={
  veto(t,m){return m?veto(t,m):''},
  live(t,m){return m?scorebug(t,m):''},
  wincon(t,m){return wincon(t,m)},
+ lowerthird(t){const l=t.lowerThird||{};return l.title?`<div id="lt" class="fade"><b>${E(l.title)}</b>${l.subtitle?`<span>${E(l.subtitle)}</span>`:''}</div>`:''},
  stats(t,m){return m&&m.stats&&Object.keys(m.stats).length?`<div id="stats" class="fade" style="--a:${col(t,m.a,'#4aa8ff')};--b:${col(t,m.b,'#ff4655')}">${statTables(t,m,false)}</div>`:''},
  player(t,m){const id=Q.get('p')||t.scenePlayer,o=VT.playerStats(t).find(x=>x.p.id===id);if(!o)return '';const cs=m&&m.stats&&m.stats[id];
   const c=col(t,o.p.teamId,'#4aa8ff'),cur=cs?`${cs.k||0}/${cs.d||0}/${cs.a||0}`:'—',t5=[[Math.round(o.acs||0)||'—','Avg ACS'],[(Math.round(o.kd*100)/100).toFixed(2),'K/D'],[o.matches,'Maps'],[o.w+'–'+o.l,'Record'],[cur,'This match K/D/A']];
@@ -194,21 +202,39 @@ const S={
  thanks(t){return `<div class="full goldscene st1 fade">${fh(t,'Thank you')}<div class="kick">${E(t.name)}</div><div class="big">Thanks for watching</div><div class="sub">See you next time</div></div>`}
 };
 let cdT=null;
-const LAST={html:null,sc:null};
+const LAST={html:null,sc:null,score:null};
+// sound cues (OBS: tick "Control audio via OBS" on the browser source; add &sound=1 or tick it in Settings)
+const SND={on:false,ctx:null};
+function cue(kind){if(!SND.on)return;try{SND.ctx=SND.ctx||new (window.AudioContext||window.webkitAudioContext)();const c=SND.ctx,t0=c.currentTime,g=c.createGain();g.connect(c.destination);
+  const tone=(f,t,d,type,v)=>{const o=c.createOscillator();o.type=type;o.frequency.setValueAtTime(f,t0+t);if(kind==='whoosh')o.frequency.exponentialRampToValueAtTime(f*3,t0+t+d);const e=c.createGain();e.gain.setValueAtTime(0,t0+t);e.gain.linearRampToValueAtTime(v,t0+t+.02);e.gain.exponentialRampToValueAtTime(.0001,t0+t+d);o.connect(e);e.connect(g);o.start(t0+t);o.stop(t0+t+d+.05)};
+  g.gain.value=.5;if(kind==='ding'){tone(880,0,.35,'sine',.5);tone(1318,.08,.45,'sine',.35)}else{tone(180,0,.35,'sawtooth',.18);tone(360,.05,.3,'triangle',.12)}}catch{}}
+// sponsor strip: rotates every 8 seconds, only touches the DOM when the sponsor changes
+const SP={list:[],i:0,shown:null};
+function sponsorTick(advance){const el=document.getElementById('spons'),show=SP.list.length&&(mode==='program'||mode==='auto');el.classList.toggle('hide',!show);if(!show){SP.shown=null;return}
+  if(advance)SP.i=(SP.i+1)%SP.list.length;const s=SP.list[SP.i%SP.list.length],key=(s.name||'')+'|'+(s.logo||'');if(key===SP.shown)return;SP.shown=key;
+  el.innerHTML=`<small>Partner</small>${s.logo?`<img src="${E(s.logo)}" alt="${E(s.name||'')}" onerror="this.outerHTML='<b>${E(s.name||'')}</b>'">`:`<b>${E(s.name)}</b>`}`}
+setInterval(()=>sponsorTick(true),8000);document.addEventListener('click',()=>{if(SND.ctx&&SND.ctx.state==='suspended')SND.ctx.resume()});
 const setIf=(el,prop,v)=>{if(el[prop]!==v)el[prop]=v}; // writing an unchanged value still rebuilds the nodes and restarts their animations
 async function go(){ try{
   const d=demo?DEMO:await (await fetch('/api/state')).json(), t=d.tournaments.find(x=>x.id===Q.get('t'))||d.tournaments[0];
   const stage=document.getElementById('stage'),tag=document.getElementById('tag'),tick=document.getElementById('tick'),cast=document.getElementById('cast');
   if(!t){stage.innerHTML='';return}
+  // theme + brand colours + sponsor strip + sound cues
+  document.body.dataset.theme=Q.get('theme')||t.theme||'default';
+  for(const [k,v] of [['--a',t.brandA],['--b',t.brandB]]){if(/^#[0-9a-f]{6}$/i.test(v||''))document.body.style.setProperty(k,v);else document.body.style.removeProperty(k)}
+  SND.on=Q.get('sound')==='1'||!!t.sound; SP.list=(t.sponsors||[]).filter(x=>x.logo||x.name).slice(0,12);
   let sc=mode==='program'?(t.scene||'auto'):mode; const m0=featured(t,'auto'); if(sc==='auto')sc=autoScene(t,m0); const m=featured(t,sc);
   if(mode==='scorebug')sc='live';
+  if(LAST.sc!==null&&sc!==LAST.sc)cue('whoosh');
+  { const c=(m&&m.cur)||{},key=m?`${m.id}:${m.sa}-${m.sb}:${c.ra}-${c.rb}`:'';if(LAST.score!=null&&key!==LAST.score&&['live','wincon'].includes(sc))cue('ding');LAST.score=key; }
   const fn=S[sc]||S.starting, html=fn(t,m)||'';
   // only touch the DOM when something changed, and don't replay the entrance animation for updates inside the same scene (that was the flicker)
   if(html!==LAST.html){stage.classList.toggle('still',sc===LAST.sc);stage.innerHTML=html;LAST.html=html}LAST.sc=sc;
-  const full=/class="full/.test(stage.innerHTML), over=!full&&['live','veto','stats','player','wincon'].includes(sc);
+  const full=/class="full/.test(stage.innerHTML), over=!full&&['live','veto','stats','player','wincon','lowerthird'].includes(sc);
   setIf(tag,'textContent',t.name); tag.classList.toggle('hide',!(mode==='program'||mode==='auto')||sc==='live'&&false||full);
   const tk=t.ticker||(t.news||[]).slice(0,3).map(n=>n.title).join('  ·  ');if(tick.dataset.v!==String(tk||'')){tick.dataset.v=String(tk||'');tick.innerHTML=tk?`<span>${E(tk)}</span>`:''} tick.classList.toggle('hide',!tk||!(mode==='program'||mode==='auto'));
   if(cast.dataset.v!==String(t.casters||'')){cast.dataset.v=String(t.casters||'');cast.innerHTML=t.casters?`<b>Casters</b>${E(t.casters)}`:''} cast.classList.toggle('hide',!t.casters||!(mode==='program'||mode==='auto')||!(full||over));
+  sponsorTick(false);
   clearInterval(cdT); const cd=document.getElementById('cd');
   if(cd){const target=tms(t.startDate,t)||tms((nextM(t)||{}).time,t)||0,two=n=>String(n).padStart(2,'0');const tick2=()=>{const s=Math.max(0,Math.floor((target-Date.now())/1000)),h=document.getElementById('cdh'),mi=document.getElementById('cdm'),se=document.getElementById('cds');if(!h)return;h.textContent=target?two(Math.floor(s/3600)):'--';mi.textContent=target?two(Math.floor(s/60)%60):'--';se.textContent=target?two(s%60):'--'};tick2();cdT=setInterval(tick2,1000)}
  }catch(e){console.error(e)} }

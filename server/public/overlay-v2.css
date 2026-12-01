@@ -95,3 +95,9 @@ b,strong,h1,h2,h3,h4{font-weight:800}
 .pc .pill{font-size:17px;padding:3px 14px;font-weight:700;letter-spacing:1px}
 .sb::before{background:#050a10a6}
 .cdbox div{width:auto!important}
+
+/* ---------- themes (set on <body data-theme>; brand colours override with inline --a/--b) ---------- */
+body[data-theme=cyber]{--a:#2fd0c8;--b:#b77bff}body[data-theme=gold]{--a:#ffd75a;--b:#ff8a3a}body[data-theme=mono]{--a:#cfd8e3;--b:#8fa3b5}body[data-theme=emerald]{--a:#3ddc97;--b:#4aa8ff}
+/* tint only the backdrop (backdrop-filter on the ::before layer), never the text and panels above it */
+body[data-theme=cyber] .full::before{backdrop-filter:hue-rotate(180deg) saturate(.95);opacity:1!important}body[data-theme=gold] .full::before{backdrop-filter:hue-rotate(35deg) saturate(1.1);opacity:1!important}
+body[data-theme=mono] .full::before{backdrop-filter:grayscale(.9);opacity:1!important}body[data-theme=emerald] .full::before{backdrop-filter:hue-rotate(140deg);opacity:1!important}

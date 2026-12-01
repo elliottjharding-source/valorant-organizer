@@ -1,11 +1,11 @@
-"""Draws the overlay backgrounds (server/public/art/*.jpg) procedurally: gradients, angular slashes, HUD grid, glows, grain.
+"""Draws alternative backgrounds (tools/code-drawn/*.jpg) procedurally: gradients, angular slashes, HUD grid, glows, grain.
 No generated imagery. Run:  python3 tools/make-backgrounds.py   (needs Pillow + numpy)"""
 import math, random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 W, H = 1920, 1080
-OUT = 'server/public/art/'
+OUT = 'tools/code-drawn/'  # copy a file into server/public/art/ to use it as an overlay backdrop
 
 def hexrgb(h): h = h.lstrip('#'); return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
 

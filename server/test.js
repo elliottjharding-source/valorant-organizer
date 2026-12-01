@@ -436,3 +436,12 @@ test('overlay design assets are served (fonts, backgrounds, stylesheet)', async 
   for (const [p, type] of [['/overlay-v2.css', /css/], ['/fonts/fonts.css', /css/], ['/fonts/barlow-condensed-800.woff2', /font\/woff2/], ['/art/bg-main.jpg', /jpeg/], ['/art/bg-versus.jpg', /jpeg/], ['/art/bg-brb.jpg', /jpeg/], ['/art/bg-gold.jpg', /jpeg/]]) { const r = await fetch(B + p); assert.equal(r.status, 200, p); assert.match(r.headers.get('content-type'), type, p); }
   const html = await (await fetch(B + '/overlay.html')).text(); assert.match(html, /overlay-v2\.css/); assert.match(html, /fonts\/fonts\.css/);
 });
+
+test('overlay settings (theme, brand colours, lower third, economy, sound) are validated on publish', async () => {
+  await publish([{ id: 'to', name: 'Ov', theme: 'cyber', brandA: '#112233', brandB: 'red', lowerThird: { title: 'Tom', subtitle: 'Caster' }, sound: true, sponsors: [{ name: 'Acme', url: 'https://a.example', logo: 'https://a.example/l.png' }],
+    teams: [team('a', 'A'), team('b', 'B')], matches: [{ id: 'o1', r: 0, i: 0, a: 'a', b: 'b', live: true, cur: { map: 'Bind', ra: 3, rb: 2, econ: { a: 12400, b: 'x' } } }] }, { id: 'tx', name: 'Bad', theme: 'rainbow<script>', brandA: 'javascript:1', teams: [], matches: [] }]);
+  const ts = (await J('/api/state'))[1].tournaments, a = ts.find(x => x.id === 'to'), b = ts.find(x => x.id === 'tx');
+  assert.equal(a.theme, 'cyber'); assert.equal(a.brandA, '#112233'); assert.equal(a.brandB, ''); assert.deepEqual(a.lowerThird, { title: 'Tom', subtitle: 'Caster' }); assert.equal(a.sound, true);
+  assert.equal(a.matches[0].cur.econ.a, 12400); assert.equal(a.matches[0].cur.econ.b, ''); assert.equal(b.theme, 'default'); assert.equal(b.brandA, '');
+  const html = await (await fetch(B + '/overlay.html')).text(); for (const k of ['lowerthird(t)', 'sponsorTick', 'function cue', 'data-theme']) assert.ok(html.includes(k) || html.includes(k.replace('data-theme', 'dataset.theme')), k);
+});
