@@ -579,6 +579,7 @@ function renderModal() {
     ${m.winner && !m.bye ? `<button class="btn" data-act="clearResult" data-id="${m.id}">Clear</button><span class="tag done">Winner: ${esc(teamOf(t, m.winner).name)}</span>` : ''}</div>
     <h3>Map veto</h3>${veto}
     <h3>Player stats</h3>${statsBlock}
+    ${m.a && m.b ? `<div class="row"><button class="btn sm" data-act="importVal" data-id="${m.id}" title="Fill K/D/A, agents, ACS and round score from the finished custom game">⬇ Import stats from Valorant (finished game)</button></div>` : ''}
     <h3>Highlights</h3><div class="row"><button class="btn sm" data-act="hlMark" data-id="${m.id}">⭐ Mark highlight now</button><span class="mut">${(m.hl || []).length} marked (timestamps for the editor; export in Settings)</span></div>
     <h3>Notes</h3><textarea data-change="field" data-id="${m.id}" data-k="notes">${esc(m.notes)}</textarea>
     <div class="sp"></div><button class="btn" data-act="copySummary" data-id="${m.id}">Copy match summary (for Discord)</button></div>`;
@@ -629,6 +630,14 @@ const actions = {
   copyText: d => copy(d.v),
   csvStandings: () => { const t = cur(), q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"'; const st = VT.standings(t); dl(`standings-${t.name}.csv`, ['Pos,Team,Played,Wins,Losses,For,Against,Diff', ...st.map((r, i) => [i + 1, q(r.name), r.p, r.w, r.l, r.pf, r.pa, r.pf - r.pa].join(','))].join('\n')); },
   csvStats: () => { const t = cur(), q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"'; dl(`player-stats-${t.name}.csv`, ['Player,Team,Maps,Wins,Losses,Kills,Deaths,Assists,K/D,Avg ACS,Top agent', ...VT.playerStats(t).filter(o => o.matches > 0).map(o => [q(o.p.riotId), q(o.team), o.matches, o.w, o.l, o.k, o.d, o.a, o.d ? (o.k / o.d).toFixed(2) : o.k, o.acsN ? Math.round(o.acsSum / o.acsN) : '', q(o.top[0] || '')].join(','))].join('\n')); },
+  importVal: async d => { const t = cur(), m = M(d.id), seeds = t.players.filter(p => p.teamId === m.a && /#/.test(p.riotId)).slice(0, 3); let res = null, err = '';
+    if (!seeds.length) return toast('Team A needs players with Riot IDs first');
+    toast('Looking for finished custom games…');
+    for (const s of seeds) { try { const r = await api('/api/admin/valorant-matches?riotId=' + encodeURIComponent(s.riotId)); if (r.matches.length) { res = r; break; } } catch (e) { err = e.message; if (/not set up|rejected/i.test(e.message)) break; } }
+    if (!res) return toast(err || 'No finished custom games found for these players yet');
+    const mine = new Map(); t.players.filter(p => p.teamId === m.a || p.teamId === m.b).forEach(p => mine.set(p.riotId.toLowerCase(), p));
+    const d2 = document.createElement('dialog'); d2.innerHTML = `<form method="dialog"><div class="dh"><b>Import stats from Valorant</b></div><div class="db"><p class="mut">Recent custom games for ${esc(res.riotId)}. Pick the one that was this match; K/D/A, agent and ACS are filled for every player we can match by Riot ID.</p>${res.matches.map((g, i) => { const hit = g.players.filter(p => mine.has(p.riotId.toLowerCase())).length; const sc = Object.values(g.teams).map(x => x.roundsWon).join('–'); return `<div class="team"><div class="grow"><b>${esc(g.map || 'Unknown map')}</b> <span class="mut">${esc(sc)} · ${g.startedAt ? esc(new Date(g.startedAt).toLocaleString()) : ''} · ${hit}/10 of your players</span></div><button class="btn sm red" value="${i}">Import</button></div>`; }).join('')}<div class="sp"></div><button class="btn" value="cancel" formnovalidate>Cancel</button></div></form>`;
+    document.body.appendChild(d2); d2.addEventListener('close', () => { const i = d2.returnValue; d2.remove(); if (!/^\d+$/.test(i)) return; applyValMatch(t, m, res.matches[+i], mine); }); d2.showModal(); },
   hlMark: d => { const m = M(d.id), note = prompt('Highlight note (optional)', '') ; if (note === null) return; m.hl = m.hl || []; m.hl.push({ at: Date.now(), note: note.slice(0, 120) }); save(); render(); toast('Highlight marked'); },
   hlExport: () => { const t = cur(), lines = []; t.matches.filter(m => (m.hl || []).length).forEach(m => { lines.push(`${roundName(t, m)}: ${label(t, m, 'a')} vs ${label(t, m, 'b')}`); m.hl.forEach(h => lines.push(`  ${new Date(h.at).toLocaleTimeString()}  ${h.note || '(highlight)'}`)); lines.push(''); }); if (!lines.length) return toast('No highlights marked yet'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain' })); a.download = 'highlights.txt'; a.click(); },
   csvPlayers: () => { const t = cur(), q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', team = p => (t.teams.find(x => x.id === p.teamId) || {}).name || ''; dl(`players-${t.name}.csv`, ['Riot ID,Discord,Rank,Role,Party,Team,Checked in', ...t.players.map(p => [p.riotId, p.discord, p.rank, p.role, p.party, team(p), p.checkedIn ? 'yes' : ''].map(q).join(','))].join('\n')); },
@@ -709,6 +718,13 @@ const actions = {
     document.body.appendChild(d); d.addEventListener('close', async () => { const id = d.returnValue; d.remove(); if (!/^\d+$/.test(id)) return; if (!confirm('Restore this version? The current data is snapshotted first.')) return; try { await api('/api/admin/history/restore', { method: 'POST', body: JSON.stringify({ id }) }); location.reload(); } catch (e) { toast(e.message, true); } }); d.showModal(); },
   delT: () => { if (confirm('Delete this tournament?')) { S.list = S.list.filter(t => t.id !== S.cur); S.cur = S.list[0]?.id || null; render(); } }
 };
+function applyValMatch(t, m, g, mine) {
+  const sideOf = id => { const c = {}; g.players.forEach(p => { const pl = mine.get(p.riotId.toLowerCase()); if (pl && pl.teamId === id) c[p.team] = (c[p.team] || 0) + 1; }); return Object.keys(c).sort((x, y) => c[y] - c[x])[0] || null; };
+  const sa = sideOf(m.a), sb = sideOf(m.b), rounds = Math.max(1, g.rounds); let n = 0;
+  g.players.forEach(p => { const pl = mine.get(p.riotId.toLowerCase()); if (!pl) return; m.stats = m.stats || {}; m.stats[pl.id] = { agent: p.agent, k: p.k, d: p.d, a: p.a, acs: Math.round(p.score / rounds) }; n++; });
+  m.cur = { ...(m.cur || {}), map: g.map || (m.cur || {}).map || '', ra: sa && g.teams[sa] ? g.teams[sa].roundsWon : (m.cur || {}).ra ?? '', rb: sb && g.teams[sb] ? g.teams[sb].roundsWon : (m.cur || {}).rb ?? '' };
+  save(); render(); toast(`Imported stats for ${n} players${g.map ? ' on ' + g.map : ''}. Check them, then save the result.`);
+}
 function dl(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name.replace(/[^\w.\- ]+/g, '_'); a.click(); }
 function parseCsv(text) { const rows = []; let row = [], cell = '', q = false; for (let i = 0; i < text.length; i++) { const c = text[i]; if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; } else if (c === '"') q = true; else if (c === ',') { row.push(cell); cell = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; } else cell += c; } if (cell || row.length) { row.push(cell); rows.push(row); } return rows.filter(r => r.some(x => x.trim())); }
 // tracker.gg profile link + the rank the rank service reported (⚠ when it differs from what the player claimed)

@@ -30,6 +30,16 @@ before(async () => {
       if (n === 'oldshape') return j(200, { status: 200, data: { current_data: { currenttierpatched: 'Platinum 3', ranking_in_tier: 41 }, highest_rank: { patched_tier: 'Diamond 1' } } });
       return j(200, { status: 200, data: { account: {}, current: { tier: { id: 12, name: 'Gold 2' }, rr: 37 }, peak: { tier: { id: 21, name: 'Diamond 1' } }, seasonal: [] } });
     }
+    if ((m = req.url.match(/^\/valorant\/v4\/matches\/([^/]+)\/pc\/([^/]+)\/([^/?]+)\?/))) {
+      const n = decodeURIComponent(m[2]).toLowerCase(); if (n === 'v3only') return j(404, { status: 404 }); if (n === 'nogames') return j(200, { status: 200, data: [] });
+      const pl = (name, tag, team, agent, k, d, a, score) => ({ name, tag, team_id: team, agent: { name: agent }, stats: { score, kills: k, deaths: d, assists: a } });
+      return j(200, { status: 200, data: [{ metadata: { match_id: 'mm1', map: { name: 'Ascent' }, started_at: '2026-12-01T10:00:00Z', queue: { id: 'custom' } }, rounds: new Array(20).fill({}), teams: [{ team_id: 'Red', won: true, rounds: { won: 13, lost: 7 } }, { team_id: 'Blue', won: false, rounds: { won: 7, lost: 13 } }],
+        players: [pl('Kiwi', 'OCE1', 'Red', 'Jett', 20, 10, 3, 5600), pl('Bob', 'OCE2', 'Blue', 'Sova', 12, 15, 6, 3000)] }] });
+    }
+    if ((m = req.url.match(/^\/valorant\/v3\/matches\/([^/]+)\/([^/]+)\/([^/?]+)\?/))) {
+      return j(200, { status: 200, data: [{ metadata: { matchid: 'old1', map: 'Bind', game_start: 1780000000, rounds_played: 24, mode: 'Custom Game' }, teams: { red: { has_won: false, rounds_won: 11 }, blue: { has_won: true, rounds_won: 13 } },
+        players: { all_players: [{ name: 'V3Guy', tag: 'AP1', team: 'Red', character: 'Raze', stats: { score: 4800, kills: 18, deaths: 14, assists: 2 } }] } }] });
+    }
     j(404, { status: 404 });
   }).listen(MOCK);
   srv = start(PORT, { HENRIK_API_KEY: APIKEY, HENRIK_API_BASE: `http://127.0.0.1:${MOCK}` }); noKeySrv = start(PORT + 30, { HENRIK_API_KEY: '' });
@@ -74,4 +84,15 @@ test('only the organizer can use the lookup', async () => {
   assert.equal(r.status, 401);
   assert.equal((await (await fetch(B + '/api/admin/lookup/status', { headers: H })).json()).configured, true);
   assert.equal((await (await fetch(`http://127.0.0.1:${PORT + 30}/api/admin/lookup/status`, { headers: H })).json()).configured, false);
+});
+
+test('finished custom games: v4 and v3 shapes parse into players, score, map and rounds', async () => {
+  const get = async r => { const x = await fetch(B + '/api/admin/valorant-matches?riotId=' + encodeURIComponent(r), { headers: H }); return [x.status, await x.json()]; };
+  let [st, j] = await get('Kiwi#OCE1'); assert.equal(st, 200); assert.equal(j.matches.length, 1);
+  const g = j.matches[0]; assert.equal(g.map, 'Ascent'); assert.equal(g.rounds, 20); assert.equal(g.teams.red.roundsWon, 13); assert.equal(g.teams.blue.roundsWon, 7);
+  assert.deepEqual(g.players[0], { name: 'Kiwi', tag: 'OCE1', riotId: 'Kiwi#OCE1', team: 'red', agent: 'Jett', k: 20, d: 10, a: 3, score: 5600 });
+  [st, j] = await get('V3only#OCE9'); assert.equal(st, 200); assert.equal(j.matches[0].map, 'Bind'); assert.equal(j.matches[0].rounds, 24); assert.equal(j.matches[0].players[0].agent, 'Raze'); assert.equal(j.matches[0].teams.blue.won, true);
+  [st, j] = await get('Nogames#OCE1'); assert.equal(st, 200); assert.deepEqual(j.matches, []);
+  assert.equal((await get('bad id'))[0], 400);
+  assert.equal((await fetch(B + '/api/admin/valorant-matches?riotId=A%23BBBB', { headers: { 'x-forwarded-for': '1.2.3.4' } })).status, 401);
 });

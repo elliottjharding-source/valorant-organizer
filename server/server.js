@@ -172,6 +172,11 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         try { const b = JSON.parse(await readBody(req, 1e3)); return json(200, await tracker.lookup(b.riotId)); }
         catch (e) { return json(e.code && e.code < 600 ? e.code : 502, { error: e.message }); }
       }
+      if (p === '/api/admin/valorant-matches' && req.method === 'GET') {
+        if (!admin()) return;
+        try { return json(200, await tracker.recentMatches(new URL(req.url, 'http://x').searchParams.get('riotId'), 5)); }
+        catch (e) { return json(e.code && e.code < 600 ? e.code : 502, { error: e.message }); }
+      }
       if (p === '/api/admin/storage' && req.method === 'GET') {
         if (!admin()) return;
         let dev = null, rootDev = null; try { dev = fs.statSync(dataDir).dev; rootDev = fs.statSync('/').dev; } catch {}

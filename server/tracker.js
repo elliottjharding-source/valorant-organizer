@@ -38,4 +38,34 @@ async function lookup(riotId) {
   if (/^[0-9a-f-]{36}$/i.test(cd || '')) v.card = cd.toLowerCase();
   cache.set(id, { v, at: Date.now() }); return v;
 }
-module.exports = { lookup, parseMmr, baseRank, configured: () => !!key() };
+// ---- finished custom games (stats import). Riot has no feed for in-progress games, so this reads games that already ended. ----
+const lc = s => String(s || '').toLowerCase();
+const num = v => (Number.isFinite(+v) ? +v : 0);
+// tolerant of the v3 and v4 response shapes
+function parseMatches(body) {
+  const arr = body && Array.isArray(body.data) ? body.data : []; const out = [];
+  for (const m of arr) {
+    const md = m.metadata || {}, v4 = Array.isArray(m.players);
+    const plist = v4 ? m.players : (m.players && (m.players.all_players || [])) || [];
+    const team = p => lc(p.team_id || p.team || ''), teams = {};
+    if (Array.isArray(m.teams)) m.teams.forEach(t => { teams[lc(t.team_id || t.team_name)] = { roundsWon: num(t.rounds && t.rounds.won), won: !!t.won }; });
+    else if (m.teams) for (const k of Object.keys(m.teams)) { const t = m.teams[k]; teams[lc(k)] = { roundsWon: num(t.rounds_won), won: !!t.has_won }; }
+    const rounds = num(md.rounds_played) || (Array.isArray(m.rounds) ? m.rounds.length : 0) || Object.values(teams).reduce((a, t) => a + t.roundsWon, 0);
+    const started = md.game_start ? num(md.game_start) * 1000 : md.started_at ? Date.parse(md.started_at) : 0;
+    out.push({ id: md.matchid || md.match_id || '', map: (md.map && md.map.name) || (typeof md.map === 'string' ? md.map : '') || '', startedAt: started || 0, rounds, mode: md.mode || (md.queue && (md.queue.name || md.queue.id)) || '', teams,
+      players: plist.map(p => ({ name: p.name || '', tag: p.tag || '', riotId: (p.name || '') + '#' + (p.tag || ''), team: team(p), agent: (p.character) || (p.agent && p.agent.name) || '', k: num(p.stats && p.stats.kills), d: num(p.stats && p.stats.deaths), a: num(p.stats && p.stats.assists), score: num(p.stats && p.stats.score) })) });
+  }
+  return out;
+}
+async function recentMatches(riotId, size = 5) {
+  const m = /^(.{1,32})#([A-Za-z0-9]{2,8})$/.exec(String(riotId || '').trim()); if (!m) throw Object.assign(new Error('Riot ID must look like Name#TAG'), { code: 400 });
+  if (!key()) throw Object.assign(new Error('Not set up: add HENRIK_API_KEY on the server.'), { code: 503 });
+  const [, name, tag] = m, en = encodeURIComponent, acct = await lookup(name + '#' + tag), region = acct.region || 'ap', n = Math.max(1, Math.min(10, +size || 5));
+  const tryGet = async p => { const r = await get(p); if (r.status === 401 || r.status === 403) throw Object.assign(new Error('The rank API key was rejected.'), { code: 502 }); if (r.status === 429) throw Object.assign(new Error('Rate limited. Try again in a minute.'), { code: 429 }); return r; };
+  let r = await tryGet(`/valorant/v4/matches/${en(region)}/pc/${en(name)}/${en(tag)}?mode=custom&size=${n}`);
+  if (r.status !== 200 || !r.body || !Array.isArray(r.body.data)) r = await tryGet(`/valorant/v3/matches/${en(region)}/${en(name)}/${en(tag)}?mode=custom&size=${n}`);
+  if (r.status === 404) return { riotId: name + '#' + tag, matches: [] };
+  if (r.status !== 200) throw Object.assign(new Error('Match lookup failed (' + r.status + ').'), { code: 502 });
+  return { riotId: name + '#' + tag, matches: parseMatches(r.body) };
+}
+module.exports = { lookup, parseMmr, parseMatches, recentMatches, baseRank, configured: () => !!key() };
