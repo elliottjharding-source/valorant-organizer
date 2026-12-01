@@ -445,3 +445,9 @@ test('overlay settings (theme, brand colours, lower third, economy, sound) are v
   assert.equal(a.matches[0].cur.econ.a, 12400); assert.equal(a.matches[0].cur.econ.b, ''); assert.equal(b.theme, 'default'); assert.equal(b.brandA, '');
   const html = await (await fetch(B + '/overlay.html')).text(); for (const k of ['lowerthird(t)', 'sponsorTick', 'function cue', 'data-theme']) assert.ok(html.includes(k) || html.includes(k.replace('data-theme', 'dataset.theme')), k);
 });
+
+test('prize payouts are sanitised and published', async () => {
+  await publish([{ id: 'tpay', name: 'Pay', teams: [], matches: [], payouts: [{ place: '1st', amount: '$200', winner: 'Alpha', paid: true }, { place: '', amount: 'x' }, { place: '2nd', amount: '$100', winner: '<b>B</b>', paid: 'yes' }] }]);
+  const t = (await J('/api/state'))[1].tournaments.find(x => x.id === 'tpay'); assert.equal(t.payouts.length, 2); assert.equal(t.payouts[0].paid, true); assert.equal(t.payouts[1].paid, true);
+  for (const p of ['/recap.html', '/card.html', '/promo.html']) assert.equal((await fetch(B + p)).status, 200, p);
+});

@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Match recap</title>
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>:root{--bg:#0a1118;--red:#ff4655}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#fff;font-family:'Barlow Condensed',system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:16px;padding:20px 16px}canvas{width:min(100%,960px);height:auto;border-radius:14px;box-shadow:0 10px 40px #000a}.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.btn{background:var(--red);color:#fff;border:0;border-radius:8px;padding:11px 20px;font-weight:800;cursor:pointer;text-decoration:none;font-size:18px;font-family:inherit;letter-spacing:1px}.btn.g{background:#1b2a3a}</style></head><body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<div class="row"><button class="btn" id="dl">⬇ Download PNG</button><button class="btn g" id="sq">Square version</button><a class="btn g" href="/">← Back to site</a></div>
+<script src="/vt.js"></script>
+<script>
+const Q=new URLSearchParams(location.search),$=s=>document.querySelector(s);let square=false;
+const img=src=>new Promise(r=>{if(!src)return r(null);const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src});
+(async()=>{
+  const D=await (await fetch('/api/state')).json(),t=D.tournaments.find(x=>x.id===Q.get('t'))||D.tournaments[0];
+  const m=t&&(t.matches.find(x=>x.id===Q.get('m'))||[...t.matches].reverse().find(x=>x.winner&&!x.bye));
+  const c=$('#c'),x=c.getContext('2d');await document.fonts.load("800 80px 'Barlow Condensed'");const bg=await img('/art/bg-versus.jpg');
+  async function draw(){
+    const W=square?1080:1920,H=square?1080:1080;c.width=W;c.height=H;x.clearRect(0,0,W,H);
+    if(bg){x.drawImage(bg,0,0,W,H)}else{x.fillStyle='#0a1118';x.fillRect(0,0,W,H)}
+    x.fillStyle='#0008';x.fillRect(0,0,W,H);
+    if(!m||!m.winner){x.fillStyle='#fff';x.font="800 60px 'Barlow Condensed'";x.textAlign='center';x.fillText('No finished match yet',W/2,H/2);return}
+    const A=t.teams.find(q=>q.id===m.a)||{name:'?'},B=t.teams.find(q=>q.id===m.b)||{name:'?'},wa=m.winner===m.a,ca=/^#[0-9a-f]{6}$/i.test(A.color||'')?A.color:'#4aa8ff',cb=/^#[0-9a-f]{6}$/i.test(B.color||'')?B.color:'#ff4655';
+    const [la,lb]=await Promise.all([img(A.logo),img(B.logo)]),cx=W/2,k=square?.62:1;x.textAlign='center';
+    x.fillStyle='#ff4655';x.font=`800 ${34*k}px 'Barlow Condensed'`;x.fillText((t.name+'  ·  '+VT.mname(t,m)).toUpperCase().replace(/(.)/g,'$1 '),cx,82*k+20);
+    const box=(tm,l,col,px)=>{const s=230*k,y=200*k+20;if(l){x.drawImage(l,px-s/2,y,s,s)}else{x.fillStyle=col;x.beginPath();x.roundRect(px-s/2,y,s,s,26);x.fill();x.fillStyle='#fff';x.font=`900 ${96*k}px 'Barlow Condensed'`;x.fillText(tm.name.slice(0,2).toUpperCase(),px,y+s*.64)}};
+    const px=square?250:520,qx=square?W-250:W-520;box(A,la,ca,px);box(B,lb,cb,qx);
+    x.fillStyle=wa?'#3ddc97':'#fff';x.font=`900 ${230*k}px 'Barlow Condensed'`;x.fillText(String(m.sa),cx-130*k,420*k+100);x.fillStyle='#8fa3b5';x.fillText('–',cx,410*k+100);x.fillStyle=wa?'#fff':'#3ddc97';x.fillText(String(m.sb),cx+130*k,420*k+100);
+    x.fillStyle='#fff';x.font=`900 ${58*k}px 'Barlow Condensed'`;x.fillText(A.name.toUpperCase(),px,500*k+130);x.fillText(B.name.toUpperCase(),qx,500*k+130);
+    x.fillStyle='#ffd75a';x.font=`800 ${44*k}px 'Barlow Condensed'`;x.fillText((wa?A.name:B.name).toUpperCase()+' WIN',cx,560*k+170);
+    // scoreboard: top 3 per team by ACS
+    const ps=t.players.filter(p=>m.stats&&m.stats[p.id]&&(p.teamId===m.a||p.teamId===m.b)).sort((p,q)=>(+m.stats[q.id].acs||0)-(+m.stats[p.id].acs||0));
+    const mvp=ps[0];if(mvp){x.fillStyle='#ffd75a22';x.fillRect(cx-380*k,640*k+170,760*k,70*k);x.fillStyle='#ffd75a';x.font=`800 ${40*k}px 'Barlow Condensed'`;const s=m.stats[mvp.id];x.fillText(`★ MVP  ${mvp.riotId.split('#')[0].toUpperCase()}  ·  ${s.agent||''}  ${s.k||0}/${s.d||0}/${s.a||0}  ·  ${s.acs||''} ACS`,cx,640*k+170+48*k)}
+    if(!square&&ps.length){[[m.a,420,ca],[m.b,1500,cb]].forEach(([id,px2,col])=>{ps.filter(p=>p.teamId===id).slice(0,3).forEach((p,i)=>{const s=m.stats[p.id],y=935+i*44;x.textAlign='left';x.fillStyle=col;x.fillRect(px2-300,y-30,6,36);x.fillStyle='#fff';x.font="800 34px 'Barlow Condensed'";x.fillText(p.riotId.split('#')[0].toUpperCase(),px2-282,y);x.textAlign='right';x.fillStyle='#cfd8e3';x.font="800 32px 'Barlow Condensed'";x.fillText(`${s.k||0}/${s.d||0}/${s.a||0}   ${s.acs||''}`,px2+300,y);x.textAlign='center'})})}
+    x.fillStyle='#8fa3b5';x.font=`700 ${26*k}px 'Barlow Condensed'`;x.textAlign='center';x.fillText(location.host.toUpperCase(),cx,H-26);
+  }
+  await draw();
+  $('#dl').onclick=()=>{const a=document.createElement('a');a.download='recap'+(square?'-square':'')+'.png';a.href=c.toDataURL('image/png');a.click()};
+  $('#sq').onclick=async()=>{square=!square;$('#sq').textContent=square?'Wide version':'Square version';await draw()};
+})();
+</script></body></html>
