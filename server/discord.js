@@ -11,7 +11,7 @@ const SC = str => String(str).replace(/[a-z]/g, c => 'ᴀʙᴄᴅᴇꜰɢʜɪᴊ
 const SCL = 'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ', ABC = 'abcdefghijklmnopqrstuvwxyz';
 const norm = s => [...String(s || '')].map(c => { const i = SCL.indexOf(c); return i >= 0 ? ABC[i] : c; }).join('').toLowerCase().replace(/[^a-z0-9]/g, '');
 const CAT_ALIAS = { info: ['info'], tournament: ['tournament'], community: ['community'], voice: ['voice'], staff: ['staff'] };
-const CH_ALIAS = { rules: ['welcomerules', 'welcomeandrules'], announcements: ['announcements'], 'how-to-join': ['howtojoin'], 'match-links': ['matchlinks'], results: ['results'], general: ['general'], 'find-a-team': ['findateam'], support: ['support'], lobby: ['lobby'], watch: ['watchparty'], 'staff-chat': ['staffchat', 'staff'], disputes: ['disputes'] };
+const CH_ALIAS = { boosters: ['boosters'], rules: ['welcomerules', 'welcomeandrules'], announcements: ['announcements'], 'how-to-join': ['howtojoin'], 'match-links': ['matchlinks'], results: ['results'], general: ['general'], 'find-a-team': ['findateam'], support: ['support'], lobby: ['lobby'], watch: ['watchparty'], 'staff-chat': ['staffchat', 'staff'], disputes: ['disputes'] };
 const CH_TYPE = { lobby: 2, watch: 2 };
 // every bot message is a styled embed ("box"): box(text, { title, color, fields, footer })
 const BRAND = 0xff4655;
@@ -26,6 +26,7 @@ const GUIDES = {
   'find-a-team': { title: '🤝 Find a team: what to do', text: 'Solo, duo, trio or a full stack: everyone can play. The organisers place players on teams.\n\n**What to do**\n▫️ Post your **Riot ID, rank, role** and when you can play.\n▫️ **Sign up on the site**, because posting here alone does not register you.\n▫️ Playing with friends? Use the same *party name* when you sign up.', buttons: s => [['Sign up', s + '/#signup']] },
   support: { title: '🆘 Support: what to do', text: 'Questions for the organisers.\n\n**What to do**\n▫️ Click **Open a ticket** below (or type `/ticket`) for anything private: no-shows, rank disputes, scheduling, reports.\n▫️ Include your Riot ID and the match name.\n▫️ General questions? Ask here and anyone can help.', ticket: true },
   'staff-chat': { title: '🔒 Staff chat: what to do', text: 'Organisers only.\n\n**What to do**\n▫️ Coordinate matches, casters and the stream.\n▫️ Claim tickets from the tickets category, and close them when solved (the transcript is saved).\n▫️ The admin panel is where results, vetoes and the overlay are controlled.' },
+  boosters: { title: '💎 Boosters: what to do', text: 'Thank you for boosting the server! Only boosters (and organisers) can see this channel.\n\n**Your perks**\n▫️ A shiny booster role and name colour in the member list.\n▫️ Ask the organisers about early access to signups, a shout-out on stream, or suggesting the next map pool or format.\n▫️ Tell us what you want to see: this is the place for ideas.' },
   disputes: { title: '⚖️ Disputes: what to do', text: 'Score disputes and escalations.\n\n**What to do**\n▫️ When captains report different scores, check both in the admin panel (Autopilot tab) and ask for screenshots.\n▫️ Decide, enter the final result, then clear the reports.\n▫️ Tell both captains the outcome.' },
 };
 const CAT = (emoji, label) => `▬▬ ${emoji} ${SC(label)} ▬▬`;
@@ -284,12 +285,16 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
     await chan('general', '💬・' + SC('general'), 0, comm, { topic: '💬 General chat: banter, clips and GG.' }, gated);
     await chan('find-a-team', '🤝・' + SC('find-a-team'), 0, comm, { topic: '🤝 Looking for a duo, trio or full team? Post your rank, role and Riot ID.' }, gated);
     await chan('support', '🆘・' + SC('support'), 0, comm, { topic: '🆘 Questions for the organisers. Use /ticket for anything private.' }, gated);
+    // boosters-only lounge: only when the server has the managed Server Booster role (it appears with the first boost)
+    const boostRole = (roles || []).find(r => r.tags && Object.prototype.hasOwnProperty.call(r.tags, 'premium_subscriber'));
+    if (boostRole) await chan('boosters', '💎・' + SC('boosters'), 0, comm, { topic: '💎 Boosters only: thank you for supporting the server.', permission_overwrites: [{ id: everyone, type: 0, deny: String(P.view) }, { id: boostRole.id, type: 0, allow: vhc }, orgAllow, botAllow] });
+    else notes.push('No Server Booster role yet, so the boosters-only channel was skipped. Run Build again after your first boost.');
     await chan('lobby', '🎮 ' + SC('lobby'), 2, voice, {}, gated); await chan('watch', '🍿 ' + SC('watch party'), 2, voice, {}, gated);
     await chan('staff-chat', '🔒・' + SC('staff-chat'), 0, staff, {}, staffOw); await chan('disputes', '⚖️・' + SC('disputes'), 0, staff, { topic: '⚖️ Score disputes and escalations.' }, staffOw);
     // reorder: categories in order, channels in order inside each category
     let reordered = false;
     if (rebuild) {
-      const order = [['info', ['rules', 'announcements', 'how-to-join']], ['tournament', ['match-links', 'results']], ['community', ['general', 'find-a-team', 'support']], ['voice', ['lobby', 'watch']], ['staff', ['staff-chat', 'disputes']]];
+      const order = [['info', ['rules', 'announcements', 'how-to-join']], ['tournament', ['match-links', 'results']], ['community', ['general', 'find-a-team', 'support', ...(st.channels.boosters ? ['boosters'] : [])]], ['voice', ['lobby', 'watch']], ['staff', ['staff-chat', 'disputes']]];
       const body = []; order.forEach(([ck, kids], ci) => { body.push({ id: st.categories[ck], position: ci }); kids.forEach((k, ki) => body.push({ id: st.channels[k], position: ki, parent_id: st.categories[ck] })); });
       try { await bot('PATCH', `/guilds/${g}/channels`, body); reordered = true; } catch (e) { notes.push('Could not reorder channels: ' + e.message); }
     }

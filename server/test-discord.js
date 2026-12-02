@@ -108,3 +108,11 @@ test('duplicate channels (e.g. copies left by an old naming scheme) are found an
   // a rebuild now recognises an old-style name instead of creating a copy
   const n0 = chans.length; byName('🎮 ʟᴏʙʙʏ').name = '🎮 Lobby'; const [, b] = await post('/api/admin/discord/build', { gate: true }); assert.equal(chans.length, n0, 'no new channels were created'); assert.equal(b.made.length, 0);
 });
+
+test('boosters-only channel appears once the Server Booster role exists, and is hidden from everyone else', async () => {
+  assert.ok(!byName('💎・ʙᴏᴏꜱᴛᴇʀꜱ'), 'not created without the managed booster role');
+  roles.push({ id: '4242', name: 'Server Booster', tags: { premium_subscriber: null } });
+  const [, r] = await post('/api/admin/discord/build', { gate: true }); const ch = byName('💎・ʙᴏᴏꜱᴛᴇʀꜱ'); assert.ok(ch, 'created'); assert.ok(r.made.includes('#💎・ʙᴏᴏꜱᴛᴇʀꜱ'));
+  assert.equal(ch.permission_overwrites.find(o => o.id === GUILD).deny, '1024'); assert.ok(ch.permission_overwrites.some(o => o.id === '4242' && o.type === 0), 'boosters can see it');
+  assert.ok(r.guides.includes('boosters'), 'and it has its guide card');
+});
