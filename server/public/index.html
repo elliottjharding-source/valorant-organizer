@@ -101,7 +101,7 @@ footer{border-top:1px solid var(--line);color:var(--mut);font-size:13px;text-ali
 <main id="main"><div class="empty">Loading…</div></main>
 <footer>Live results update automatically · <a href="/overlay.html?demo=1&mode=matchup" target="_blank">Broadcast graphics</a><div class="mut" style="max-width:760px;margin:10px auto 0;font-size:12px;line-height:1.5">This community event isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</div></footer>
 <dialog id="pd"></dialog>
-<script src="/vt.js"></script>
+<script src="/vendor/qrcode.js"></script><script src="/vt.js"></script>
 <script>
 const $=s=>document.querySelector(s),esc=VT.E;
 let FQ='',DS={enabled:false,invite:'',user:null},D={tournaments:[],signupCounts:{}},cur=null,tab=location.hash==='#signup'?'signup':'bracket',msg='',statSort='acs',cdTimer=null;
@@ -182,6 +182,7 @@ const tabs={
   return `${(t.news||[]).length?`<div class="card"><h2>News</h2>${t.news.map(n=>`<div class="pr" style="display:block;padding:10px 0"><b>${esc(n.title)}</b> <span class="mut">· ${esc(new Date(n.at).toLocaleDateString('en-AU',{day:'numeric',month:'short'}))}</span><div class="mut">${nl(n.body)}</div></div>`).join('')}</div>`:''}
   ${t.rules?`<div class="card"><h2>Rules</h2><div>${nl(t.rules)}</div></div>`:''}${t.prizes||(t.payouts||[]).length?`<div class="card"><h2>Prizes</h2>${t.prizes?`<div>${nl(t.prizes)}</div>`:''}${(t.payouts||[]).length?`<table class="stt" style="margin-top:10px"><tr><th>Place</th><th>Prize</th><th>Winner</th><th></th></tr>${t.payouts.map(x=>`<tr><td><b>${esc(x.place)}</b></td><td>${esc(x.amount)}</td><td>${esc(x.winner)}</td><td>${x.paid?'<span class="pill pill-on">paid ✓</span>':''}</td></tr>`).join('')}</table>`:''}</div>`:''}
   ${(t.sponsors||[]).length?`<div class="card"><h2>Sponsors</h2><div class="sponsors">${t.sponsors.map(x=>{const inner=`${x.logo?`<img src="${esc(x.logo)}" alt="">`:''}${esc(x.name)}`;return x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener sponsored">${inner}</a>`:`<span>${inner}</span>`}).join('')}</div></div>`:''}
+  <div class="card" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap"><div style="border-radius:10px;overflow:hidden;line-height:0">${VT.qrSvg(location.origin+'/',132)}</div><div style="flex:1;min-width:200px"><h2 style="margin:0 0 6px">Share this tournament</h2><p class="mut" style="margin:0 0 10px">Scan to open on a phone, or send a friend the link.</p><button class="btn" id="copylink">Copy link</button> <a class="btn" href="/bracket-image.html?t=${esc(t.id)}" target="_blank">🖼 Bracket image</a></div></div>
   ${!(t.news||[]).length&&!t.rules&&!t.prizes&&!(t.payouts||[]).length&&!(t.sponsors||[]).length?'<div class="card empty">The organisers haven\'t added rules or prizes yet.</div>':''}`},
  maps(t){return `<div class="card"><h2>Map pool</h2>${VT.mapCards(t,{})}</div>`},
  signup(t){const taken=t.players.length+(D.signupCounts[t.id]||0),max=t.maxPlayers||50;
@@ -195,6 +196,8 @@ const tabs={
   <div class="two"><div><label>Party name <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="party" maxlength="40" placeholder="Same as your friends"></div><div><label>Team name <span style="text-transform:none;letter-spacing:0">(full 5-stacks)</span></label><input name="teamName" maxlength="40"></div></div>
   <label>Player card <span style="text-transform:none;letter-spacing:0">(optional: your in-game banner)</span></label><input type="hidden" name="card"><div id="cpick"><input id="cq" placeholder="Search your card name…" autocomplete="off"><div id="cgrid" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;max-height:220px;overflow:auto"></div></div>
   <label>Rank proof <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="proof" type="url" maxlength="300" placeholder="Link to a screenshot of your in-game rank (Imgur, Discord, etc.)">
+  <label>When can you play? <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="avail" maxlength="120" placeholder="e.g. weeknights after 7pm, weekends anytime">
+  ${t.requireRulesAccept?'<label class="chk" style="display:flex;gap:10px;align-items:flex-start;margin-top:12px"><input type="checkbox" name="accept" value="1" required style="width:auto;margin-top:4px"><span>I have read and accept the <a href="#" data-t="info" style="color:var(--red)">rules</a></span></label>':''}
   <label>Notes <span style="text-transform:none;letter-spacing:0">(optional)</span></label><input name="note" maxlength="200" placeholder="Availability, anything the organiser should know">
   <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;width:1px" aria-hidden="true">
   <p id="smsg" class="${msg.startsWith('✓')?'ok':'err'}">${esc(msg)}</p><button class="btn red" style="width:100%;justify-content:center;padding:13px">Sign up</button></form></div>
@@ -240,7 +243,7 @@ const NOTIF={timers:[],on:()=>{try{return localStorage.getItem('oce-notify')==='
     const p=await Notification.requestPermission();if(p==='granted'){localStorage.setItem('oce-notify','1');this.plan(T());new Notification('Notifications on',{body:'You will get a reminder 10 minutes before each match while this page is open.',icon:'/icon.png'})}render()},
   clear(){this.timers.forEach(clearTimeout);this.timers=[]},
   plan(t){this.clear();if(!t||!this.on())return;(t.matches||[]).filter(m=>!m.bye&&m.a&&m.b&&!m.winner&&m.time).forEach(m=>{const at=tms(m.time,t),ms=at-Date.now()-10*60e3;if(ms>0&&ms<24*3600e3)this.timers.push(setTimeout(()=>{try{new Notification(`⏰ ${VT.teamName(t,m.a)} vs ${VT.teamName(t,m.b)} in 10 minutes`,{body:t.name+' · '+VT.mname(t,m),icon:'/icon.png'})}catch{}},ms))})}};
-document.addEventListener('click',e=>{if(e.target.id==='notif')NOTIF.toggle()});
+document.addEventListener('click',e=>{if(e.target.id==='notif')NOTIF.toggle();if(e.target.id==='copylink'){navigator.clipboard.writeText(location.origin+'/').then(()=>{e.target.textContent='Copied ✓'}).catch(()=>{})}});
 function teamPage(t,id){const avg=ps=>ps.length?VT.RANKS[Math.round(ps.reduce((a,p)=>a+Math.max(0,VT.RANKS.indexOf(p.rank)),0)/ps.length)]:'—',x=tn(t,id);if(!x)return '';const ps=t.players.filter(p=>p.teamId===id),ms=t.matches.filter(m=>!m.bye&&(m.a===id||m.b===id)&&m.a&&m.b),opp=m=>esc(VT.teamName(t,m.a===id?m.b:m.a));
   let w=0,l=0,mw=0,ml=0;ms.filter(m=>m.winner).forEach(m=>{const me=m.a===id,sa=+m.sa||0,sb=+m.sb||0;(m.winner===id?w++:l++);mw+=me?sa:sb;ml+=me?sb:sa});
   const done=ms.filter(m=>m.winner).sort((a,b)=>a.r-b.r),next=ms.filter(m=>!m.winner).sort((a,b)=>(a.time||'9').localeCompare(b.time||'9')||a.r-b.r)[0],st=VT.hasTable(t)?VT.standings(t):null,pos=st?st.findIndex(r=>r.team===id)+1:0;

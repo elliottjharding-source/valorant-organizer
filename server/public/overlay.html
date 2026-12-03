@@ -104,7 +104,7 @@ body.nobg .full{background:transparent}body.nobg .full::before{display:none}
 .pc-h{display:flex;align-items:center;gap:22px;margin:8px 0 16px}.pc-h .n{font-size:62px;font-weight:800;letter-spacing:4px;text-transform:uppercase;line-height:1}.pc-h .t{color:var(--mut);font-size:22px;letter-spacing:4px;text-transform:uppercase;margin-top:4px}
 .pc-t{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}.pc-t div{background:#0a141d;border-top:3px solid #ffffff22;padding:12px 16px}.pc-t b{display:block;font-size:44px;font-variant-numeric:tabular-nums}.pc-t span{font-size:13px;color:var(--mut);letter-spacing:3px;text-transform:uppercase}
 </style><link rel="stylesheet" href="/overlay-v2.css"></head><body>
-<script src="/vt.js"></script>
+<script src="/vendor/qrcode.js"></script><script src="/vt.js"></script>
 <div id="stage"></div><div id="spons" class="hide"></div><div id="tag" class="hide"></div><div id="cast" class="hide"></div><div id="tick" class="hide"></div>
 <script>
 /* One full-screen (1920x1080) browser source does everything:
@@ -183,6 +183,7 @@ const S={
  veto(t,m){return m?veto(t,m):''},
  live(t,m){return m?scorebug(t,m):''},
  wincon(t,m){return wincon(t,m)},
+ signup(t){const u=location.origin+'/';return `<div class="full vs st1 fade">${fh(t,'Sign up')}<div class="kick">${E(t.name)}</div><div class="big" style="font-size:120px">SIGN UP FREE</div><div style="display:flex;gap:70px;align-items:center;margin-top:30px"><div style="background:#fff;padding:14px;border-radius:20px;box-shadow:0 0 60px #ff465566">${VT.qrSvg(u,340)}</div><div><div class="sub" style="text-align:left;margin:0">Scan with your phone</div><div style="font-size:64px;font-weight:900;letter-spacing:3px;margin:12px 0">${E(location.host.toUpperCase())}</div><div class="sub" style="text-align:left;margin:0">${E(t.startDate?when(t.startDate,t):'Solo · duo · trio · stack')}</div></div></div></div>`},
  lowerthird(t){const l=t.lowerThird||{};return l.title?`<div id="lt" class="fade"><b>${E(l.title)}</b>${l.subtitle?`<span>${E(l.subtitle)}</span>`:''}</div>`:''},
  stats(t,m){return m&&m.stats&&Object.keys(m.stats).length?`<div id="stats" class="fade" style="--a:${col(t,m.a,'#4aa8ff')};--b:${col(t,m.b,'#ff4655')}">${statTables(t,m,false)}</div>`:''},
  player(t,m){const id=Q.get('p')||t.scenePlayer,o=VT.playerStats(t).find(x=>x.p.id===id);if(!o)return '';const cs=m&&m.stats&&m.stats[id];

@@ -7,7 +7,7 @@ canvas{width:min(100%,560px);height:auto;border-radius:14px;box-shadow:0 10px 40
 <canvas id="c"></canvas>
 <div class="row"><button class="btn" id="dl">⬇ Download image</button></div>
 <div class="box"><h2>Caption (copy &amp; paste)</h2><textarea id="cap"></textarea><div class="row" style="margin-top:10px"><button class="btn" id="cc">Copy caption</button><button class="btn g" id="cl">Copy link</button></div></div>
-<script src="/vt.js"></script>
+<script src="/vendor/qrcode.js"></script><script src="/vt.js"></script>
 <script>
 const Q=new URLSearchParams(location.search),$=s=>document.querySelector(s),SZ={sq:[1080,1080],wd:[1920,1080],st:[1080,1920]};let T=null,size='sq';
 const img=src=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src});
@@ -27,6 +27,7 @@ async function draw(){
   y=Math.max(y+30*k,H-250*k);
   const bw=W*.62,bh=110*k;x.fillStyle='#ff4655';x.beginPath();x.roundRect(cx-bw/2,y,bw,bh,16*k);x.fill();x.fillStyle='#fff';x.font=`900 ${52*k}px sans-serif`;x.fillText(t.signupsOpen?'SIGN UP NOW':'WATCH LIVE',cx,y+bh*.66);
   x.fillStyle='#8b97a3';x.font=`700 ${30*k}px sans-serif`;x.fillText(location.host,cx,y+bh+56*k);
+  { const q=VT.qrMatrix(location.origin+'/');if(q){const n=q.getModuleCount(),qs=210*k,pad=14*k,mod=(qs-2*pad)/n,qx=W-qs-60*k,qy=60*k;x.fillStyle='#fff';x.beginPath();x.roundRect(qx,qy,qs,qs,16*k);x.fill();x.fillStyle='#0a1118';for(let r=0;r<n;r++)for(let c2=0;c2<n;c2++)if(q.isDark(r,c2))x.fillRect(qx+pad+c2*mod,qy+pad+r*mod,Math.ceil(mod),Math.ceil(mod));x.fillStyle='#fff';x.font=`800 ${24*k}px sans-serif`;x.textAlign='center';x.fillText('SCAN TO SIGN UP',qx+qs/2,qy+qs+34*k)} }
 }
 function caption(){const t=T,u=location.origin+'/',L=[`🎮 ${t.name} — Valorant OCE`];if(t.startDate)L.push(`📅 ${VT.when(t.startDate,VT.okTz(t.tz||VT.DEF_TZ)).replace(/\s*·\s*your time.*$/,'')}`);L.push(`🏆 ${VT.FORMATS[VT.fmtOf(t)]}, BO${t.bo}`);if(t.prizes)L.push(`💰 ${t.prizes.split('\n')[0]}`);L.push('👥 Solo, duo, trio or full stack — we\'ll place you on a team.');L.push('',t.signupsOpen?`Sign up free: ${u}`:`Follow along: ${u}`);if(t.stream)L.push(`📺 ${t.stream}`);L.push('','#Valorant #ValorantOCE #VALORANT #OCE');$('#cap').value=L.join('\n')}
 (async()=>{const D=await (await fetch('/api/state')).json();T=D.tournaments.find(x=>x.id===Q.get('t'))||D.tournaments[0];if(!T){document.body.innerHTML='<p>No tournament yet.</p>';return}

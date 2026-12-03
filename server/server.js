@@ -10,7 +10,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const str = (v, n) => String(v ?? '').slice(0, n);
 const num = v => (v === '' || v == null || isNaN(+v) ? '' : +v);
 const RANKS = ['Unranked', 'Iron', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Ascendant', 'Immortal', 'Radiant'], ROLES = ['Flex', 'Duelist', 'Initiator', 'Controller', 'Sentinel'];
-const SCENES = ['auto', 'starting', 'matchup', 'lineup', 'veto', 'live', 'stats', 'player', 'summary', 'bracket', 'schedule', 'brb', 'thanks', 'wincon', 'lowerthird'];
+const SCENES = ['auto', 'starting', 'matchup', 'lineup', 'veto', 'live', 'stats', 'player', 'summary', 'bracket', 'schedule', 'brb', 'thanks', 'wincon', 'lowerthird', 'signup'];
 const RIOT_ID = /^.{1,32}#[A-Za-z0-9]{2,8}$/;
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' ws:; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
@@ -27,7 +27,7 @@ function sanitize(body, mkLogo) {
   for (const t of (Array.isArray(body.tournaments) ? body.tournaments : []).slice(0, 50)) {
     out.push({
       id: str(t.id, 20), name: str(t.name, 100), bo: +t.bo || 1, finalsBo: +t.finalsBo || 1,
-      tz: okTz(t.tz), format: ['single', 'double', 'rr', 'swiss', 'groups'].includes(t.format) ? t.format : 'single', groupCount: Math.max(0, Math.min(4, +t.groupCount || 0)), swissRounds: Math.max(0, Math.min(10, +t.swissRounds || 0)), signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
+      tz: okTz(t.tz), format: ['single', 'double', 'rr', 'swiss', 'groups'].includes(t.format) ? t.format : 'single', groupCount: Math.max(0, Math.min(4, +t.groupCount || 0)), swissRounds: Math.max(0, Math.min(10, +t.swissRounds || 0)), signupsOpen: !!t.signupsOpen, requireDiscord: !!t.requireDiscord, requireRulesAccept: !!t.requireRulesAccept, maxTeams: Math.min(+t.maxTeams || 16, 256), maxPlayers: Math.min(+t.maxPlayers || 50, 1000), pool: (t.pool || []).slice(0, 30).map(x => str(x, 30)),
       players: (t.players || []).slice(0, 1000).map(x => ({ id: str(x.id, 20), riotId: str(x.riotId, 40), rank: RANKS.includes(x.rank) ? x.rank : 'Unranked', role: ROLES.includes(x.role) ? x.role : 'Flex', agent: str(x.agent, 20), card: cardId(x.card), party: str(x.party, 40), teamId: x.teamId ? str(x.teamId, 20) : null })), description: str(t.description, 4000), startDate: str(t.startDate, 40),
       stream: httpUrl(t.stream), archived: !!t.archived, championName: str(t.championName, 60),
       rules: str(t.rules, 4000), prizes: str(t.prizes, 1500), waitlist: t.waitlist !== false, checkin: { from: +(t.checkin && t.checkin.from) || 0, to: +(t.checkin && t.checkin.to) || 0 },
@@ -233,7 +233,8 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         if (b.website) return json(200, { ok: true }); // honeypot
         const t = db.tournaments.find(x => x.id === b.tid);
         if (!t || !t.signupsOpen) return json(400, { error: 'Signups are closed.' });
-        const party = str(b.party, 40).trim(), teamName = str(b.teamName, 40).trim(), riotId = str(b.riotId, 40).trim(), discordIn = str(b.discord, 60).trim(), agent = str(b.agent, 20).trim(), note = str(b.note, 200).trim(), proof = httpUrl(str(b.proof, 300).trim()), card = cardId(b.card);
+        if (t.requireRulesAccept && !b.accept) return json(400, { error: 'Please tick the box to accept the rules.' });
+        const party = str(b.party, 40).trim(), teamName = str(b.teamName, 40).trim(), riotId = str(b.riotId, 40).trim(), discordIn = str(b.discord, 60).trim(), agent = str(b.agent, 20).trim(), note = str(b.note, 200).trim(), proof = httpUrl(str(b.proof, 300).trim()), card = cardId(b.card), avail = str(b.avail, 120).trim();
         const rank = RANKS.includes(b.rank) ? b.rank : 'Unranked', role = ROLES.includes(b.role) ? b.role : 'Flex';
         if (!RIOT_ID.test(riotId)) return json(400, { error: 'Enter your Riot ID like Name#TAG.' });
         const dv = discord.verifiedUser(req);
@@ -248,7 +249,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         let waitlist = false;
         if (taken >= cap) { if (t.waitlist === false || taken >= cap + 20) return json(400, { error: 'Signups are full.' }); waitlist = true; }
         const token = crypto.randomBytes(12).toString('base64url');
-        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord: discordName, discordId: dv ? dv.id : '', rank, role, agent, note, proof, card, party, teamName, token, waitlist, at: Date.now() }); persist(); broadcast();
+        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord: discordName, discordId: dv ? dv.id : '', rank, role, agent, note, proof, card, avail, acceptedAt: b.accept ? Date.now() : 0, party, teamName, token, waitlist, at: Date.now() }); persist(); broadcast();
         return json(200, { ok: true, me: token, waitlist, position: waitlist ? taken - cap + 1 : 0 });
       }
       if (p === '/api/signups' && req.method === 'GET') { if (!admin()) return; return json(200, db.signups.map(x => ({ ...x, checkedIn: checkins[x.token] || 0 }))); }

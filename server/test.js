@@ -497,3 +497,17 @@ test('launch checklist inputs: storage endpoint reports PUBLIC_URL and rank-key 
   const s = (await J('/api/admin/storage', { headers: ADM }))[1]; assert.equal(typeof s.publicUrl, 'boolean'); assert.equal(typeof s.henrik, 'boolean');
   const html = await (await fetch(B + '/')).text(); assert.match(html, /isn't endorsed by Riot Games/);
 });
+
+test('signup: availability is stored, "accept the rules" can be required, QR helper and scenes are served', async () => {
+  await publish([{ id: 'tq', name: 'Rules Cup', signupsOpen: true, requireRulesAccept: true, rules: 'Be nice', teams: [], players: [], matches: [] }]);
+  const su = body => post('/api/signups', { tid: 'tq', discord: 'qq', rank: 'Gold', role: 'Flex', ...body });
+  assert.equal((await su({ riotId: 'NoAccept#OCE1' }))[0], 400, 'must accept the rules when required');
+  assert.equal((await su({ riotId: 'Yes#OCE2', accept: '1', avail: 'weeknights after 7pm' }))[0], 200);
+  const l = (await J('/api/signups', { headers: ADM }))[1].find(x => x.riotId === 'Yes#OCE2'); assert.equal(l.avail, 'weeknights after 7pm'); assert.ok(l.acceptedAt > 0);
+  await publish([{ id: 'tq', name: 'Rules Cup', signupsOpen: true, teams: [], players: [], matches: [] }]);
+  assert.equal((await su({ riotId: 'Free#OCE3' }))[0], 200, 'not required unless the organiser turns it on');
+  for (const p of ['/vendor/qrcode.js', '/bracket-image.html']) assert.equal((await fetch(B + p)).status, 200, p);
+  const src = fs.readFileSync(path.join(__dirname, 'public/vt.js'), 'utf8'), ctx = { window: {} }; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, 'public/vendor/qrcode.js'), 'utf8').replace('}(function', '}.call(window, function'), ctx);
+  vm.runInContext(src, ctx); const g = ctx.window; assert.equal(typeof g.VT.qrSvg, 'function');
+  assert.equal((await J('/api/state'))[1].tournaments.find(x => x.id === 'tq').requireRulesAccept, false);
+});
