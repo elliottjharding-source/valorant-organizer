@@ -3,6 +3,7 @@
 // slash commands over HTTP interactions (/verify /invite /team), invite links, and team roles/channels.
 // Configure with env vars (see README): DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_BOT_TOKEN,
 // DISCORD_PUBLIC_KEY, DISCORD_GUILD_ID, optional DISCORD_VERIFIED_ROLE_ID, DISCORD_INVITE_CHANNEL_ID, PUBLIC_URL.
+const { createPromo } = require('./promo.js');
 const https = require('https'), http = require('http'), crypto = require('crypto'), fs = require('fs'), path = require('path');
 
 // fancy small-caps names for channels/categories (letters only; digits, emoji and hyphens stay as they are)
@@ -95,6 +96,8 @@ function createDiscord({ dataDir, adminFile, secret, vetoEntry, VT, getDb, getMa
     { name: 'verify', description: 'Link your Discord to your tournament signup', type: 1 },
     { name: 'invite', description: 'Get the server invite link to share', type: 1 },
     { name: 'team', description: 'Your team, next match and party code', type: 1 },
+    { name: 'referrals', description: 'How many people you have invited', type: 1 },
+    { name: 'recruiters', description: 'Top recruiters leaderboard', type: 1 },
     { name: 'ticket', description: 'Open a private support ticket with the organisers', type: 1 },
     { name: 'schedule', description: 'Upcoming matches', type: 1 },
     { name: 'standings', description: 'Current standings / group tables', type: 1 },
@@ -250,6 +253,7 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
     const organizer = await role('organizer', 'Organizer', 0xff4655, P.manageMsg | P.manageCh, true);
     await role('caster', 'Caster', 0x2fd0c8, 0, true);
     await role('captain', 'Captain', 0xf5b942, 0, true);
+    await role('recruiter', 'Recruiter', 0xf5b942, 0, false);
     const verified = await role('verified', 'Verified', 0x3ddc97, 0, false);
     const vhc = String(P.view | P.send | P.history);
     // the bot is a MEMBER overwrite (type 1), the roles are role overwrites (type 0)
@@ -434,7 +438,8 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
       for (const k of [m.a, m.b]) { const cap = captainOf(t, k); if (cap && cap.p && cap.p.discordId) { try { await dm(cap.p.discordId, `⏰ **Your match starts <t:${ts}:R>:** ${A} vs ${B}. Get your team ready.`); } catch {} } }
     }
   }
-  const remindTimer = setInterval(() => { remindTick().catch(() => {}); }, 60e3); if (remindTimer.unref) remindTimer.unref();
+  let _promo; const promo = () => _promo || (_promo = createPromo({ bot, store: () => store, save, box, linkRow, VT, getDb: () => (getDb ? getDb() : { tournaments: [], signups: [] }), announceChannelId, publicBase, absUrl, enabled, eff, invite: () => store.invite || '' }));
+  const remindTimer = setInterval(() => { remindTick().catch(() => {}); promo().tick().catch(() => {}); }, 60e3); if (remindTimer.unref) remindTimer.unref();
 
   // returns true when the request was handled
   async function handle(req, res, p, h) {
@@ -472,6 +477,7 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
       const uid = (i.member && i.member.user && i.member.user.id) || (i.user && i.user.id);
       const name = i.data && i.data.name, site = base(req);
       const uname = (i.member && i.member.user && (i.member.user.global_name || i.member.user.username)) || (i.user && i.user.username) || 'user';
+      if (i.type === 3 && i.data && /^gw:enter:/.test(i.data.custom_id || '')) { const r = promo().giveawayEnter(i.data.custom_id.slice(9), uid); return reply(r.msg), true; }
       if (i.type === 3 && i.data && /^tk:/.test(i.data.custom_id || '')) {
         const cid = i.data.custom_id;
         if (cid === 'tk:open') return h.json(200, ticketModal()), true;
@@ -495,7 +501,9 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
       if (name === 'results') return embedReply(h, [cmdResults()]), true;
       if (name === 'stats') return h.json(200, { type: 4, data: { flags: 64, embeds: [cmdStats(uid)] } }), true;
       if (name === 'verify') return reply('Verify your Discord and sign up here:', [{ type: 1, components: [{ type: 2, style: 5, label: 'Verify with Discord', url: site + '/auth/discord' }, { type: 2, style: 5, label: 'Tournament site', url: site + '/' }] }]), true;
-      if (name === 'invite') { let inv = store.invite; if (!inv) { try { inv = await makeInvite(); } catch (e) { return reply('Could not create an invite: ' + e.message), true; } } return reply('Share this invite: ' + inv), true; }
+      if (name === 'invite') { try { const mine = await promo().personalInvite(uid, uname); return reply(`Your **personal invite link**: ${mine}\nEvery person who joins with it counts for you. ${5} invites earns the **Recruiter** role. Check your count with \`/referrals\`.`), true; } catch (e) { let inv = store.invite; if (!inv) { try { inv = await makeInvite(); } catch (e2) { return reply('Could not create an invite: ' + e2.message), true; } } return reply('Share this invite: ' + inv), true; } }
+      if (name === 'referrals') { const u = (store.promo && store.promo.refs && store.promo.refs.users || {})[uid]; return reply(u ? `You have brought **${u.uses}** people to the server. ${u.uses >= 5 ? 'You are a **Recruiter**.' : `${5 - u.uses} more for the Recruiter role.`}` : 'You have no invite link yet. Type `/invite` to get your personal one.'), true; }
+      if (name === 'recruiters') { const l = promo().board(); return embedReply(h, [{ title: '🏅 Top recruiters', color: 0xf5b942, description: l.length ? l.map((r, i) => `${['🥇', '🥈', '🥉'][i] || (i + 1) + '.'} **${r.name}** · ${r.uses}`).join('\n') : 'Nobody yet. Use `/invite` to get your personal link.' }]), true; }
       if (name === 'team') return reply(teamInfo(uid)), true;
       return reply('Unknown command.'), true;
     }
@@ -508,25 +516,22 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
         botInviteUrl: c.clientId ? `https://discord.com/oauth2/authorize?client_id=${c.clientId}&scope=bot%20applications.commands&permissions=${BOT_PERMS}` + (c.guildId ? `&guild_id=${c.guildId}` : '') : '' }), true;
       if (p === '/api/admin/discord/tickets' && req.method === 'GET') return h.json(200, { panel: TK().panel, list: TK().list.slice().reverse().slice(0, 100).map(x => ({ ...x, transcript: fs.existsSync(path.join(TDIR, x.n + '.txt')) })) }), true;
       { const tm = p.match(/^\/api\/admin\/discord\/tickets\/(\d{1,6})$/); if (tm && req.method === 'GET') { try { const txt = fs.readFileSync(path.join(TDIR, tm[1] + '.txt'), 'utf8'); res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(txt); } catch { h.json(404, { error: 'No transcript for that ticket.' }); } return true; } }
+      if (p === '/api/admin/discord/promo' && req.method === 'GET') return h.json(200, promo().status()), true;
       if (!enabled()) return h.json(400, { error: 'Discord is not configured on the server yet.' }), true;
       try {
         if (p === '/api/admin/discord/ticket-panel' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e3)); return h.json(200, await postTicketPanel(/^\d{5,25}$/.test(String(b.channelId || '')) ? String(b.channelId) : '')), true; }
         if (p === '/api/admin/discord/commands' && req.method === 'POST') { await bot('PUT', `/applications/${c.clientId}/guilds/${c.guildId}/commands`, COMMANDS); return h.json(200, { ok: true }), true; }
         if (p === '/api/admin/discord/event-ad' && req.method === 'POST') {
-          const b = JSON.parse(await h.readBody(req, 1e3)), db = getDb ? getDb() : { tournaments: [], signups: [] }, t = (db.tournaments || []).find(x => x.id === b.tid) || pubT();
+          const b = JSON.parse(await h.readBody(req, 1e3)), db = getDb ? getDb() : { tournaments: [] }, t = (db.tournaments || []).find(x => x.id === b.tid) || pubT();
           if (!t || !VT) return h.json(404, { error: 'No tournament to advertise yet. Publish one first.' }), true;
-          const ts = t.startDate ? Math.floor(VT.parseTz(t.startDate, VT.okTz(t.tz || VT.DEF_TZ)) / 1000) : 0, taken = (t.players || []).length + (db.signups || []).filter(x => x.tid === t.id).length, base = publicBase(), site = base || '';
-          const desc = String(t.description || VT.autoDescription(t) || '').replace(/\s+/g, ' ').slice(0, 420);
-          const fields = [{ name: '🎮 Format', value: `${VT.FORMATS[VT.fmtOf(t)]} · BO${t.bo}`, inline: true }, { name: '👥 Players', value: `${taken}/${t.maxPlayers || 50} signed up`, inline: true }];
-          if (!isNaN(ts) && ts > 0) fields.unshift({ name: '📅 When', value: `<t:${ts}:F>\n<t:${ts}:R>`, inline: false });
-          const pz = String(t.prizes || '').split('\n')[0].trim(); if (pz) fields.push({ name: '🏆 Prizes', value: pz.slice(0, 200), inline: false });
-          const emb = { title: `🔥 ${t.name}: ${t.signupsOpen ? 'signups are OPEN' : 'starting soon'}`, description: `**Free to enter · OCE only · solo, duo, trio or full stack**\n${desc}`, color: 0xff4655, fields, footer: { text: 'Free to enter · Not endorsed by Riot Games' } };
-          const banner = absUrl('/art/ad-banner.png'); if (banner) emb.image = { url: banner };
-          const btns = []; if (site) btns.push(['Sign up', site + '/#signup']); if (/^https?:/.test(t.stream || '')) btns.push(['Watch live', t.stream]); const inv = store.invite || ''; if (inv) btns.push(['Join Discord', inv]);
-          const ping = b.ping === 'everyone' ? '@everyone' : b.ping === 'here' ? '@here' : undefined, ch = await announceChannelId();
-          await bot('POST', `/channels/${ch}/messages`, { content: ping, embeds: [emb], components: btns.length ? [linkRow(btns)] : [], allowed_mentions: ping ? { parse: [b.ping] } : { parse: [] } });
+          const ch = await announceChannelId(); await promo().post(ch, await promo().eventAd(t, undefined, { ping: b.ping }));
           return h.json(200, { ok: true, channel: ch }), true;
         }
+        if (p === '/api/admin/discord/promo-config' && req.method === 'POST') return h.json(200, promo().setConfig(JSON.parse(await h.readBody(req, 1e3)))), true;
+        if (p === '/api/admin/discord/promo-now' && req.method === 'POST') { const b = JSON.parse((await h.readBody(req, 1e3)) || '{}'); if (b.weekly) await promo().weeklyDigest(true); await promo().tick(); return h.json(200, { ok: true }), true; }
+        if (p === '/api/admin/discord/giveaway' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 2e3)); return h.json(200, await promo().giveawayCreate(b)), true; }
+        if (p === '/api/admin/discord/giveaway/end' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e3)); return h.json(200, await promo().giveawayEnd(String(b.id || ''), !!b.reroll)), true; }
+        if (p === '/api/admin/discord/follow-ready' && req.method === 'POST') { const ch = await announceChannelId(); await bot('PATCH', `/channels/${ch}`, { type: 5 }); promo().forgetTypes(); return h.json(200, { ok: true, channel: ch }), true; }
         if (p === '/api/admin/discord/dedupe' && req.method === 'POST') {
           const b = JSON.parse(await h.readBody(req, 1e3)), all = (await bot('GET', `/guilds/${c.guildId}/channels`)) || [], st = store.setup || { channels: {}, categories: {} };
           const keyOf = x => { if (x.type === 4) return Object.keys(CAT_ALIAS).find(k => CAT_ALIAS[k].includes(norm(x.name))) && 'cat:' + Object.keys(CAT_ALIAS).find(k => CAT_ALIAS[k].includes(norm(x.name))); const k = Object.keys(CH_ALIAS).find(k => (CH_TYPE[k] || 0) === x.type && CH_ALIAS[k].includes(norm(x.name))); return k && 'ch:' + k; };
@@ -552,6 +557,6 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
     }
     return false;
   }
-  return { handle, onState, remindTick, announce: text => announceText(text), announceEmbed, verifiedUser, enabled, announceDone, announceCode, inviteUrl: () => store.invite || '' };
+  return { handle, onSignup: t => promo().signupMilestone(t), onState, remindTick, announce: text => announceText(text), announceEmbed, verifiedUser, enabled, announceDone, announceCode, inviteUrl: () => store.invite || '' };
 }
 module.exports = { createDiscord };

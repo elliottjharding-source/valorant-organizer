@@ -1,6 +1,6 @@
 FROM node:20-alpine
 WORKDIR /app
-COPY server.js discord.js veto.js tracker.js graphics.js package.json ./
+COPY server.js discord.js veto.js tracker.js graphics.js promo.js package.json ./
 COPY public ./public
 ENV PORT=3000 DATA_DIR=/data
 VOLUME /data

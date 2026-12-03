@@ -249,7 +249,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         let waitlist = false;
         if (taken >= cap) { if (t.waitlist === false || taken >= cap + 20) return json(400, { error: 'Signups are full.' }); waitlist = true; }
         const token = crypto.randomBytes(12).toString('base64url');
-        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord: discordName, discordId: dv ? dv.id : '', rank, role, agent, note, proof, card, avail, acceptedAt: b.accept ? Date.now() : 0, party, teamName, token, waitlist, at: Date.now() }); persist(); broadcast();
+        db.signups.push({ id: crypto.randomBytes(5).toString('hex'), tid: t.id, riotId, discord: discordName, discordId: dv ? dv.id : '', rank, role, agent, note, proof, card, avail, acceptedAt: b.accept ? Date.now() : 0, party, teamName, token, waitlist, at: Date.now() }); persist(); broadcast(); try { discord.onSignup(t); } catch {}
         return json(200, { ok: true, me: token, waitlist, position: waitlist ? taken - cap + 1 : 0 });
       }
       if (p === '/api/signups' && req.method === 'GET') { if (!admin()) return; return json(200, db.signups.map(x => ({ ...x, checkedIn: checkins[x.token] || 0 }))); }

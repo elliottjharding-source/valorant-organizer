@@ -10,7 +10,7 @@ const KEY = 'tk-test-key-1', B = `http://127.0.0.1:${PORT}`, dir = fs.mkdtempSyn
 const H = { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.8' };
 const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 const pkHex = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
-const chans = [], messages = {}, calls = []; let nid = 2000, mock, srv;
+const chans = [], messages = {}, calls = [], crossposts = [], invites = [], rolePuts = []; let nid = 2000, mock, srv;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const tx = d => (d.content || '') + ' ' + (d.embeds || []).map(e => (e.title || '') + ' ' + (e.description || '')).join(' ');
 before(async () => {
@@ -23,6 +23,11 @@ before(async () => {
     if ((x = u.match(/^\/channels\/(\d+)\/messages(\?.*)?$/)) && m === 'GET') return j(200, (messages[x[1]] || []).slice().reverse());
     if ((x = u.match(/^\/channels\/(\d+)\/messages$/)) && m === 'POST') { const mm = { id: String(nid++), author: { id: ME, username: 'bot' }, timestamp: 'T', content: body.content || '', embeds: body.embeds || [], components: body.components }; (messages[x[1]] = messages[x[1]] || []).push(mm); return j(200, mm); }
     if ((x = u.match(/^\/channels\/(\d+)\/messages\/(\d+)$/)) && m === 'PATCH') { const mm = (messages[x[1]] || []).find(q => q.id === x[2]); if (!mm) return j(404, { message: 'Unknown Message', code: 10008 }); Object.assign(mm, { embeds: body.embeds }); return j(200, mm); }
+    if ((x = u.match(/^\/channels\/(\d+)$/)) && m === 'PATCH') { let c = chans.find(q => q.id === x[1]); if (!c) { c = { id: x[1], name: 'x' }; chans.push(c); } Object.assign(c, body); return j(200, c); }
+    if (u.match(/^\/channels\/\d+\/messages\/\d+\/crosspost$/) && m === 'POST') { crossposts.push(u); return j(200, {}); }
+    if ((x = u.match(/^\/channels\/(\d+)\/invites$/)) && m === 'POST') { const inv = { code: 'inv' + nid++, uses: 0 }; invites.push(inv); return j(200, inv); }
+    if (u === `/guilds/${GUILD}/invites` && m === 'GET') return j(200, invites);
+    if (u.match(/^\/guilds\/555\/members\/\w+\/roles\/\w+$/) && m === 'PUT') { rolePuts.push(u); return j(204, {}); }
     j(404, { message: 'not mocked: ' + m + ' ' + u });
   }); }).listen(MOCK);
   srv = spawn('node', [path.join(__dirname, 'server.js')], { env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DATA_DIR: dir, ADMIN_KEY: KEY, DISCORD_API_BASE: `http://127.0.0.1:${MOCK}`, DISCORD_CLIENT_ID: ME, DISCORD_CLIENT_SECRET: 's', DISCORD_BOT_TOKEN: 't', DISCORD_GUILD_ID: GUILD, DISCORD_PUBLIC_KEY: pkHex, DISCORD_STAFF_ROLE_ID: STAFF, DISCORD_ANNOUNCE_CHANNEL_ID: '777', DISCORD_LIVE_DEBOUNCE_MS: '150', PUBLIC_URL: 'https://site.example' } });
@@ -139,4 +144,39 @@ test('Discord event ad: flashy embed with banner, countdown and buttons; optiona
   assert.deepEqual(m.components[0].components.map(c => c.label), ['Sign up', 'Watch live']); assert.ok(!m.content, 'no ping by default');
   await fetch(B + '/api/admin/discord/event-ad', { method: 'POST', headers: H, body: JSON.stringify({ tid: 'ad1', ping: 'everyone' }) }); assert.equal(messages['777'][before + 1].content, '@everyone');
   assert.equal((await fetch(B + '/art/ad-banner.png')).status, 200);
+});
+
+test('promotion bot: milestone ads (once, capped, crossposted), signup milestones, weekly digest, giveaways, referrals', async () => {
+  const put = ts => fetch(B + '/api/state', { method: 'PUT', headers: H, body: JSON.stringify({ tournaments: ts }) }), now = () => fetch(B + '/api/admin/discord/promo-now', { method: 'POST', headers: H, body: '{}' });
+  const cfg = b => fetch(B + '/api/admin/discord/promo-config', { method: 'POST', headers: H, body: JSON.stringify(b) }).then(r => r.json()), pad2 = n => String(n).padStart(2, '0');
+  const wall = ms => { const d = new Date(Date.now() + ms); return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`; };
+  const T = (startIn, extra = {}) => ({ id: 'pm', name: 'Promo Cup', tz: 'UTC', signupsOpen: true, maxPlayers: 8, startDate: wall(startIn), prizes: '1st $100', teams: [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Bravo' }], players: [], matches: [{ id: 'q1', r: 0, i: 0, a: 'a', b: 'b', time: wall(startIn + 3600e3) }], ...extra });
+  const post = (p, body) => fetch(B + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => [r.status, await r.json().catch(() => null)]);
+  const titles = () => (messages['777'] || []).flatMap(m => (m.embeds || []).map(e => e.title || ''));
+  assert.equal((await fetch(B + '/api/admin/discord/follow-ready', { method: 'POST', headers: H, body: '{}' })).status, 200, 'announcement channel can be made followable'); assert.equal(chans.find(c => c.id === '777').type, 5);
+  await cfg({ maxPerDay: 1, auto: true, crosspost: true });
+  await put([T(7 * 24 * 3600e3 - 3600e3)]); const before = titles().length, cp = crossposts.length; await now(); await now();
+  assert.equal(titles().slice(before).filter(x => /One week to go/.test(x)).length, 1, 'the 7-day ad is posted once'); assert.equal(crossposts.length, cp + 1, 'and crossposted to followers');
+  await put([T(3 * 24 * 3600e3 - 3600e3)]); const mid = titles().length; await now(); assert.equal(titles().length, mid, 'the daily cap stops a second automatic ad');
+  assert.equal((await cfg({ maxPerDay: 6 })).maxPerDay, 6); await now(); assert.equal(titles().slice(mid).filter(x => /3 days left/.test(x)).length, 1, 'posted once the cap allows it');
+  await put([T(10 * 24 * 3600e3)]); const quiet = titles().length; await now(); assert.equal(titles().length, quiet, 'no ad when no milestone is due');
+  // signup milestones
+  await put([T(20 * 24 * 3600e3)]); const su = body => post('/api/signups', { tid: 'pm', discord: 'd', rank: 'Gold', role: 'Flex', ...body }); const s0 = titles().length;
+  await su({ riotId: 'A1#OCE1' }); assert.equal(titles().length, s0, 'below 25% nothing is posted'); await su({ riotId: 'A2#OCE2' }); await sleep(120);
+  assert.ok(titles().slice(s0).some(x => /25% of the slots/.test(x)), '25% milestone'); await su({ riotId: 'A3#OCE3' }); await su({ riotId: 'A4#OCE4' }); await sleep(120); assert.ok(titles().slice(s0).some(x => /50% of the slots/.test(x)), '50% milestone');
+  // weekly digest (forced)
+  const w0 = titles().length; await fetch(B + '/api/admin/discord/promo-now', { method: 'POST', headers: H, body: JSON.stringify({ weekly: true }) }); assert.ok(titles().slice(w0).some(x => /this week/.test(x)), 'weekly digest');
+  // giveaway
+  const gr = await (await fetch(B + '/api/admin/discord/giveaway', { method: 'POST', headers: H, body: JSON.stringify({ prize: 'A skin', hours: 0.0003, winners: 1 }) })).json(); assert.ok(gr.id);
+  const gmsg = (messages['777'] || []).find(m => (m.components || []).some(r => r.components.some(c => c.custom_id === 'gw:enter:' + gr.id))); assert.ok(gmsg, 'giveaway posted with an Enter button');
+  const enter = uid => send({ type: 3, channel_id: '777', member: member(uid, 'U' + uid), data: { custom_id: 'gw:enter:' + gr.id } });
+  assert.match(tx((await enter('g1'))[1].data), /You're in/); assert.match(tx((await enter('g1'))[1].data), /already in/); await enter('g2');
+  await sleep(1300); await now(); assert.match(JSON.stringify((messages['777'] || []).filter(m => (m.embeds || []).some(e => /Giveaway winners/.test(e.title || '')))), /<@g[12]>/, 'a winner is announced');
+  assert.match(tx((await enter('g3'))[1].data), /ended/);
+  // referrals
+  const inv = tx((await send({ type: 2, member: member('r1', 'Rex'), data: { name: 'invite' } }))[1].data); const code = (inv.match(/discord\.gg\/(\w+)/) || [])[1]; assert.ok(code, 'a personal invite link');
+  assert.equal(tx((await send({ type: 2, member: member('r1', 'Rex'), data: { name: 'invite' } }))[1].data).match(/discord\.gg\/(\w+)/)[1], code, 'the same link every time');
+  invites.find(i => i.code === code).uses = 6; await now(); assert.match(tx((await send({ type: 2, member: member('r1', 'Rex'), data: { name: 'referrals' } }))[1].data), /\*\*6\*\*/);
+  assert.ok(titles().some(x => /New recruiter/.test(x)), 'recruiter celebration'); assert.match(JSON.stringify((await send({ type: 2, member: member('r1', 'Rex'), data: { name: 'recruiters' } }))[1].data), /Rex/);
+  const st = await (await fetch(B + '/api/admin/discord/promo', { headers: H })).json(); assert.ok(st.giveaways.length >= 1 && st.recruiters.length >= 1);
 });
