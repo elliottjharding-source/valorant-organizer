@@ -492,3 +492,8 @@ test('Groups + playoffs: groups play out, top two advance, playoffs fill in, a c
   }
   const t3 = { id: 'g', name: 'G', format: 'groups', bo: 1, finalsBo: 1, teams: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }], players: [], matches: [] }; VT.generate(t3); assert.equal(VT.fmtOf(t3), 'single', 'too few teams falls back to single elimination');
 });
+
+test('launch checklist inputs: storage endpoint reports PUBLIC_URL and rank-key status; site shows the Riot disclaimer', async () => {
+  const s = (await J('/api/admin/storage', { headers: ADM }))[1]; assert.equal(typeof s.publicUrl, 'boolean'); assert.equal(typeof s.henrik, 'boolean');
+  const html = await (await fetch(B + '/')).text(); assert.match(html, /isn't endorsed by Riot Games/);
+});

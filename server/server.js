@@ -181,7 +181,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
         if (!admin()) return;
         let dev = null, rootDev = null; try { dev = fs.statSync(dataDir).dev; rootDev = fs.statSync('/').dev; } catch {}
         const onOwnMount = dev !== null && rootDev !== null && dev !== rootDev;
-        return json(200, { dataDir, dataDirFromEnv: !!process.env.DATA_DIR, onOwnMount, startedAt: STARTED, uptimeSec: Math.round((Date.now() - STARTED) / 1000), render: !!process.env.RENDER,
+        return json(200, { publicUrl: !!process.env.PUBLIC_URL, henrik: tracker.configured(), dataDir, dataDirFromEnv: !!process.env.DATA_DIR, onOwnMount, startedAt: STARTED, uptimeSec: Math.round((Date.now() - STARTED) / 1000), render: !!process.env.RENDER,
           persistent: onOwnMount ? 'likely' : 'no', note: onOwnMount ? 'DATA_DIR is on a separate mount (disk/volume): data should survive restarts and redeploys.' : 'DATA_DIR is on the container\'s temporary filesystem: tournaments and signups are lost on every restart/redeploy unless a persistent disk is attached.' });
       }
       if (p === '/api/admin/info' && req.method === 'GET') { if (!admin()) return; const pt = server.address().port; return json(200, { port: pt, urls: lanAddresses().map(a => `http://${a}:${pt}`) }); }
