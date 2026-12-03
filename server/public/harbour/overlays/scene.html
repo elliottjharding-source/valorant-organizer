@@ -1,0 +1,38 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="overlay.css"><title>Scene</title><style>
+body{width:100vw;height:100vh;background:#04161a center/cover no-repeat}
+.vig{position:absolute;inset:0;background:radial-gradient(70% 60% at 50% 45%,transparent,#0009 100%)}
+.head{position:absolute;left:0;right:0;top:0;height:96px;padding:0 56px;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(180deg,#000b,transparent);font-size:26px;letter-spacing:7px;text-transform:uppercase}
+.mark{font-size:40px;font-weight:900;letter-spacing:2px}.mark i{color:var(--accent);font-style:normal}
+.mid{font-weight:800}.rt{opacity:.8}
+.c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:18px;padding-bottom:60px}
+.kick{font-size:32px;letter-spacing:14px;font-weight:700;color:var(--accent);text-transform:uppercase;text-shadow:0 0 18px color-mix(in srgb,var(--accent) 60%,transparent)}
+h1{font-size:160px;line-height:.95;font-weight:900;letter-spacing:6px;text-transform:uppercase;text-shadow:0 8px 40px #000,0 0 60px color-mix(in srgb,var(--water) 35%,transparent)}
+.sub{font-size:34px;letter-spacing:6px;color:var(--mute);text-transform:uppercase}
+.cd{display:flex;gap:22px;margin-top:20px}.cd .panel{min-width:210px;padding:24px 28px 14px}
+.cd b{display:block;font-size:130px;line-height:.9;font-weight:900;text-shadow:0 0 30px color-mix(in srgb,var(--water) 50%,transparent)}
+.cd span{font-size:18px;letter-spacing:8px;color:var(--mute)}
+.foot{position:absolute;left:0;right:0;bottom:0;padding:0 56px 34px;display:flex;justify-content:space-between;align-items:end;font-size:28px;letter-spacing:4px;text-transform:uppercase}
+.rec .panel{padding:14px 24px 10px;display:flex;gap:28px;align-items:baseline}
+.rec b{font-size:40px;font-weight:900}.rec small{font-size:16px;letter-spacing:5px;color:var(--mute);margin-left:8px}
+.line{position:absolute;left:0;right:0;bottom:0}
+</style></head><body><div class="vig"></div>
+<div class="head"><span class="mark" id="mk"></span><span class="mid" id="tg"></span><span class="rt"><span class="dia"></span><span id="st"></span></span></div>
+<div class="c in"><div class="kick" id="kk"></div><h1 id="t"></h1><div class="sub" id="s"></div><div class="cd" id="cd"></div></div>
+<div class="foot"><div class="rec" id="rec"></div><div id="so"></div></div><div class="line hair"></div>
+<script src="../hd.js"></script><script src="overlay.js"></script><script>
+const q=new URLSearchParams(location.search);let to=null;
+const pickArt=t=>{const k=(q.get('scene')||t).toLowerCase();return /brb|back|break/.test(k)?'brb':/end|thank|bye/.test(k)?'ending':'starting'};
+window.render=s=>{const title=q.get('title')||s.scene.title,art=pickArt(title);
+document.body.style.backgroundImage='url(art/'+art+'.jpg)';
+$('#t').textContent=title;$('#s').textContent=q.get('sub')??(q.has('title')?{starting:'Grab a drink — the tide is coming in',brb:'Refilling the cove',ending:'Thanks for hanging out'}[art]:s.scene.sub);
+$('#kk').textContent={starting:'Stream starting',brb:'Intermission',ending:'That\'s a wrap'}[art];
+$('#st').textContent={starting:'Pre-show',brb:'Be right back',ending:'Post-show'}[art];
+$('#mk').innerHTML=esc(s.brand.name.slice(0,1).toUpperCase())+'<i>//</i>';
+$('#tg').textContent=s.brand.tagline;$('#so').textContent=s.brand.socials;
+const x=s.session,d=x.rr-x.startRr,played=x.wins+x.losses+x.draws;
+$('#rec').innerHTML=played||art!=='starting'?'<div class="panel"><span><b>'+esc(x.wins+'-'+x.losses+(x.draws?'-'+x.draws:''))+'</b><small>Today</small></span><span><b>'+(d>=0?'+':'')+d+'</b><small>RR</small></span>'+(x.showRank?'<span><b>'+esc(x.rank)+'</b></span>':'')+'</div>':'';
+to=s.scene.countdownTo;tick()};
+function tick(){const el=$('#cd');if(!to||q.has('nocount')){el.innerHTML='';return}const d=Math.max(0,Math.round((to-Date.now())/1000));
+el.innerHTML=d?'<div class="panel"><b>'+String(Math.floor(d/60)).padStart(2,'0')+'</b><span>MIN</span></div><div class="panel"><b>'+String(d%60).padStart(2,'0')+'</b><span>SEC</span></div>':'<div class="panel"><b style="font-size:90px">LIVE</b><span>STARTING NOW</span></div>'}
+setInterval(tick,500);
+</script></body></html>

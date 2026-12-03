@@ -1,0 +1,9 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="overlay.css"><title>Lower third</title><style>
+.lt{position:absolute;left:60px;bottom:110px;display:flex;flex-direction:column;align-items:flex-start;transition:.55s cubic-bezier(.2,.8,.2,1)}
+.t{position:relative;padding:10px 40px 6px 34px;font-size:52px;font-weight:900;letter-spacing:3px;text-transform:uppercase;background:linear-gradient(90deg,#0b2229f5,#0b2229c0);clip-path:polygon(0 0,100% 0,calc(100% - 22px) 100%,0 100%);box-shadow:var(--glass)}
+.t::before{content:"";position:absolute;left:0;top:0;bottom:0;width:10px;background:var(--water);box-shadow:0 0 14px var(--water)}
+.s{padding:6px 34px 6px 34px;font-size:26px;font-weight:700;letter-spacing:5px;text-transform:uppercase;background:var(--accent);color:#fff;clip-path:polygon(0 0,100% 0,calc(100% - 14px) 100%,0 100%)}
+</style></head><body><div class="lt hide" id="l"><div class="t" id="t"></div><div class="s" id="s"></div></div>
+<script src="../hd.js"></script><script src="overlay.js"></script><script>
+window.render=s=>{$('#t').textContent=s.lower.title;$('#s').textContent=s.lower.sub;$('#l').classList.toggle('hide',!s.lower.show)};
+</script></body></html>

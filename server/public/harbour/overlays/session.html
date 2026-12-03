@@ -1,0 +1,21 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="overlay.css"><title>Scorebug</title><style>
+.sb{position:absolute;left:14px;top:14px;display:flex;align-items:stretch;height:66px;filter:drop-shadow(0 6px 18px #0009);transition:.4s}
+.sb::before{content:"";position:absolute;inset:-6px -14px;background:#050c10b8;clip-path:polygon(0 0,100% 0,calc(100% - 18px) 100%,18px 100%);z-index:-1}
+.nm{min-width:200px;padding:0 26px;display:flex;align-items:center;font-size:32px;font-weight:800;letter-spacing:3px;text-transform:uppercase;background:linear-gradient(180deg,#174049,#0b2229);box-shadow:inset 0 -4px 0 var(--water)}
+.sc{width:84px;display:grid;place-items:center;font-size:50px;font-weight:900;color:#fff;text-shadow:0 2px 0 #0006;box-shadow:inset 0 1px 0 #fff6}
+.w{background:linear-gradient(180deg,var(--water),color-mix(in srgb,var(--water) 65%,#000));color:#03161a;text-shadow:0 1px 0 #fff6}
+.l{background:linear-gradient(180deg,var(--accent),color-mix(in srgb,var(--accent) 65%,#000))}
+.mid{min-width:170px;padding:0 18px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(180deg,#0b1f25,#061418);box-shadow:inset 0 -4px 0 #2a5058;text-transform:uppercase}
+.mid b{font-size:24px;font-weight:800;letter-spacing:4px}.mid span{font-size:15px;letter-spacing:3px;color:var(--mute)}
+.rk{min-width:170px;padding:0 22px;display:flex;flex-direction:column;justify-content:center;background:linear-gradient(180deg,#174049,#0b2229);box-shadow:inset 0 -4px 0 var(--accent)}
+.rk b{font-size:26px;font-weight:800;letter-spacing:2px;text-transform:uppercase}.rk span{font-size:16px;letter-spacing:2px;color:var(--mute)}.up{color:#5ee6a8}.dn{color:var(--accent)}
+.live{position:absolute;left:50%;top:-26px;translate:-50% 0;padding:2px 18px;background:var(--accent);font-size:15px;font-weight:900;letter-spacing:5px;box-shadow:0 0 18px color-mix(in srgb,var(--accent) 60%,transparent)}
+</style></head><body><div class="sb" id="b" style="margin-top:28px">
+<div class="nm" id="n"></div><div class="sc w" id="w"></div><div class="mid"><b id="m"></b><span id="g"></span></div><div class="sc l" id="l"></div>
+<div class="rk" id="rk"><b id="r"></b><span><span id="rr"></span> RR · <span id="d"></span></span></div></div>
+<script src="../hd.js"></script><script src="overlay.js"></script><script>
+window.render=s=>{const x=s.session,d=x.rr-x.startRr;$('#n').textContent=s.brand.name;$('#w').textContent=x.wins;$('#l').textContent=x.losses;
+$('#m').textContent=x.map||'Ranked';$('#g').textContent='Game '+(x.wins+x.losses+x.draws+1)+(x.draws?' · '+x.draws+' D':'');
+$('#r').textContent=x.rank;$('#rr').textContent=x.rr;const de=$('#d');de.textContent=(d>=0?'+':'')+d+' today';de.className=d>0?'up':d<0?'dn':'';
+$('#rk').style.display=x.showRank?'':'none'};
+</script></body></html>

@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harbour Desk</title>
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root{--bg:#06191c;--card:#0c2a2e;--line:#1a4a4f;--ink:#e6f6f4;--mute:#8fb3b0;--water:#1fb5a8;--accent:#ff6b4a;--ok:#4fd69c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}
+h1,h2,.disp{font-family:'Barlow Condensed',system-ui,sans-serif;letter-spacing:.02em}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;padding:14px max(3vw,14px);border-bottom:1px solid var(--line);background:linear-gradient(90deg,#0a3a3f,#06191c)}
+header h1{margin:0;font-size:26px}header h1 span{color:var(--water)}
+.live{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.clock{font:700 26px 'Barlow Condensed';min-width:96px;text-align:right}
+nav{display:flex;gap:4px;overflow-x:auto;padding:8px max(3vw,14px);border-bottom:1px solid var(--line)}
+nav button{background:none;border:0;color:var(--mute);padding:10px 14px;border-radius:8px;font:600 15px system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+nav button.on{background:var(--card);color:var(--ink)}
+main{padding:20px max(3vw,14px);max-width:1280px;margin:auto}
+.tab{display:none}.tab.on{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h2{margin:0 0 12px;font-size:19px}.wide{grid-column:1/-1}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input,textarea,select{width:100%;background:#041315;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:10px;font:16px system-ui,sans-serif}
+textarea{min-height:110px;resize:vertical}
+input:focus,textarea:focus,select:focus,button:focus-visible{outline:2px solid var(--water);outline-offset:1px}
+button.b{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:#103a3f;color:var(--ink);font:600 15px system-ui,sans-serif;cursor:pointer}
+button.b:hover{border-color:var(--water)}
+.b.p{background:var(--water);border-color:var(--water);color:#032;}.b.a{background:var(--accent);border-color:var(--accent);color:#fff}
+.b.ok{background:#16583f;border-color:var(--ok)}.b.bad{background:#5a2218;border-color:var(--accent)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.row>*{flex:1 1 120px}
+.big{font:800 54px/1 'Barlow Condensed'}.mute{color:var(--mute);font-size:13px}
+.stat{display:flex;gap:24px;flex-wrap:wrap;margin-bottom:8px}
+.up{color:var(--ok)}.dn{color:var(--accent)}
+table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:600;font-size:13px}
+.url{font-family:ui-monospace,monospace;font-size:13px;overflow-wrap:anywhere}
+.reels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}
+.reel{background:#041315;border:1px solid var(--line);border-radius:12px;padding:14px;min-height:110px;display:flex;flex-direction:column;justify-content:space-between}
+.reel b{font:700 22px/1.2 'Barlow Condensed'}.reel.lock{border-color:var(--accent)}
+.reel button{align-self:start;background:none;border:0;color:var(--mute);cursor:pointer;padding:6px 0;font:600 13px system-ui,sans-serif}
+.list li{margin:6px 0}.pill{display:inline-block;padding:2px 8px;border-radius:99px;background:#103a3f;font-size:12px;margin-right:4px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--water);color:#032;padding:10px 18px;border-radius:10px;font-weight:700;opacity:0;transition:.3s;pointer-events:none}
+.toast.on{opacity:1}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--accent);display:inline-block}.dot.on{background:var(--ok)}
+@media(max-width:600px){.big{font-size:36px}td,th{padding:6px 4px;font-size:13px}}
+</style></head><body>
+<header>
+  <h1><span>Harbour</span> Desk</h1>
+  <div class="live">
+    <span class="dot" id="conn" title="OBS connection"></span>
+    <span class="clock" id="clock">0:00:00</span>
+    <button class="b p" id="startBtn">Start session</button>
+    <button class="b a" id="markBtn" title="Hotkey: M">Mark clip (M)</button>
+  </div>
+</header>
+<div id="dockHint" style="display:none;padding:12px max(3vw,14px);background:#3a1d14;border-bottom:1px solid var(--accent)">
+  <b>Open this page inside OBS so the overlays update:</b> OBS → <b>Docks → Custom Browser Docks</b> → name it “Harbour Desk”, paste <span class="url" id="selfUrl"></span> → Apply. Then use the panel from that dock.
+</div>
+<nav id="nav"></nav>
+<main>
+
+<section class="tab" data-tab="Live">
+  <div class="card">
+    <h2>Ranked session</h2>
+    <div class="stat"><div><div class="big" id="wl">0–0–0</div><div class="mute">W–L–D</div></div>
+      <div><div class="big" id="rrd">+0</div><div class="mute">RR today</div></div></div>
+    <div class="row"><div><label for="rank">Rank</label><input id="rank"></div><div><label for="rr">Current RR</label><input id="rr" type="number"></div></div>
+    <label for="mapSel">Map this game</label><select id="mapSel"></select>
+    <label for="rrAmt">RR for this game</label>
+    <div class="row"><input id="rrAmt" type="number" value="20">
+      <button class="b ok" data-res="w">Win</button><button class="b bad" data-res="l">Loss</button><button class="b" data-res="d">Draw</button></div>
+    <div class="row" style="margin-top:8px"><button class="b" id="undo">Undo last game</button><button class="b" id="newSess">Reset today</button></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--ink)"><input type="checkbox" id="showRank" style="width:22px;height:22px"> Show rank on overlay</label>
+  </div>
+  <div class="card">
+    <h2>Instant replay <span class="mute" id="obsSt"></span></h2>
+    <p class="mute">Saves OBS's replay buffer, plays it in your Replay scene with the banner, then cuts back. Hotkey: <b>R</b>.</p>
+    <div class="row" id="rk"></div>
+    <div class="row" style="margin-top:8px"><button class="b" id="rAgain">Replay again</button><button class="b" id="rBack">Back to game</button></div>
+    <label>Switch OBS scene</label><div class="row" id="scenes"><span class="mute">Connect OBS to see scenes.</span></div>
+  </div>
+  <div class="card">
+    <h2>Pop-up alerts</h2>
+    <p class="mute">Shows on the Alert overlay for ~4 seconds.</p>
+    <div class="row" id="alerts"></div>
+    <label for="custA">Custom</label>
+    <div class="row"><input id="custA" placeholder="Wall of the game"><button class="b a" id="custBtn">Show</button></div>
+  </div>
+  <div class="card">
+    <h2>Lower third</h2>
+    <label for="lt1">Title</label><input id="lt1"><label for="lt2">Subtitle</label><input id="lt2">
+    <div class="row" style="margin-top:12px"><button class="b p" id="ltShow">Show</button><button class="b" id="ltHide">Hide</button><button class="b" id="ltPulse">Show for 8s</button></div>
+  </div>
+  <div class="card">
+    <h2>Goal bar</h2>
+    <div class="row"><div><label for="gl">Label</label><input id="gl"></div></div>
+    <div class="row"><div><label for="gc">Current</label><input id="gc" type="number"></div><div><label for="gt">Target</label><input id="gt" type="number"></div></div>
+    <div class="row" style="margin-top:10px"><button class="b" id="gm">−1</button><button class="b p" id="gp">+1</button></div>
+  </div>
+</section>
+
+<section class="tab" data-tab="Scenes">
+  <div class="card">
+    <h2>Scene text</h2>
+    <div class="row" id="presets"></div>
+    <label for="st">Title</label><input id="st"><label for="ss">Subtitle</label><input id="ss">
+    <label>Countdown</label>
+    <div class="row"><button class="b" data-cd="3">3 min</button><button class="b" data-cd="5">5 min</button><button class="b" data-cd="10">10 min</button><button class="b" data-cd="0">Clear</button></div>
+    <p class="mute">Tip: make separate OBS scenes with <code>scene.html?title=Be right back&amp;nocount</code> so each keeps its own text.</p>
+  </div>
+  <div class="card">
+    <h2>Ticker</h2>
+    <label for="tk">One line per message</label><textarea id="tk"></textarea>
+    <label for="tsp">Speed (pixels/sec)</label><input id="tsp" type="number" min="10" max="300">
+  </div>
+  <div class="card">
+    <h2>OBS connection</h2>
+    <p class="mute">OBS → Tools → WebSocket Server Settings → Enable. Copy the password here. Turn on Settings → Output → Replay Buffer.</p>
+    <label for="ou">WebSocket URL</label><input id="ou">
+    <label for="opw">Password</label><input id="opw" type="password" autocomplete="off">
+    <div class="row"><div><label for="ors">Replay scene name</label><input id="ors"></div><div><label for="oms">Media source name</label><input id="oms"></div></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--ink)"><input type="checkbox" id="oap" style="width:22px;height:22px"> Auto-play every saved replay</label>
+    <div class="row" style="margin-top:10px"><button class="b p" id="oc">Connect</button></div>
+  </div>
+  <div class="card">
+    <h2>Branding</h2>
+    <div class="row"><div><label for="bn">Name</label><input id="bn"></div><div><label for="btg">Tagline</label><input id="btg"></div></div>
+    <label for="bso">Socials line</label><input id="bso">
+    <div class="row"><div><label for="bw">Water colour</label><input id="bw" type="color" style="height:44px;padding:4px"></div><div><label for="ba">Accent colour</label><input id="ba" type="color" style="height:44px;padding:4px"></div></div>
+  </div>
+</section>
+
+<section class="tab" data-tab="Clips">
+  <div class="card wide">
+    <h2>Clip log <span class="mute" id="clipCount"></span></h2>
+    <p class="mute">Press <b>M</b> (or Mark clip) mid-game: it saves the session time so you can find it in the VOD later. Fill in details after.</p>
+    <div class="row"><select id="cf"><option value="">All tags</option></select><select id="cu"><option value="">Used + unused</option><option value="0">Unused only</option><option value="1">Used only</option></select>
+      <button class="b" id="copyClips">Copy as text</button></div>
+    <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>Time</th><th>Map</th><th>What happened</th><th>Tag</th><th>★</th><th>Used</th><th></th></tr></thead><tbody id="clips"></tbody></table></div>
+  </div>
+</section>
+
+<section class="tab" data-tab="Ideas">
+  <div class="card wide">
+    <h2>Video idea roller</h2>
+    <div class="reels" id="reels"></div>
+    <div class="row" style="margin-top:12px"><button class="b p" id="roll">Roll</button><button class="b" id="saveIdea">Save idea</button></div>
+  </div>
+  <div class="card"><h2>Titles</h2><ul class="list" id="titles"></ul></div>
+  <div class="card"><h2>Thumbnail text</h2><ul class="list" id="thumbs"></ul><h2 style="margin-top:16px">Short outline</h2><ol class="list" id="outline"></ol></div>
+  <div class="card wide"><h2>Saved ideas</h2><ul class="list" id="saved"></ul></div>
+</section>
+
+<section class="tab" data-tab="Overlays">
+  <div class="card wide">
+    <h2>OBS browser sources</h2>
+    <p><b>Step 1 — the panel:</b> OBS → Docks → Custom Browser Docks → paste this page's URL. Control everything from that dock; changes reach the overlays instantly.</p>
+    <p class="mute"><b>Step 2 — the overlays:</b> Sources → + → Browser → paste URL, set width/height below. Untick “Shutdown source when not visible” so alerts stay connected.</p>
+    <h2 style="margin-top:16px">Instant replay setup (once)</h2>
+    <ol class="list">
+      <li>OBS → Settings → Output → <b>Replay Buffer</b>: enable, max time 20–30 s. Click <b>Start Replay Buffer</b> on the main window.</li>
+      <li>Tools → <b>WebSocket Server Settings</b>: enable, copy the password into Scenes → OBS connection, press Connect (do this in the OBS dock).</li>
+      <li>Make a scene named <b>Replay</b>. Add a <b>Media Source</b> named <b>Replay Media</b> (any file for now — the desk swaps it), sized full screen.</li>
+      <li>On top of it add a Browser source with the replay banner URL below (1920×1080).</li>
+      <li>Press <b>R</b> on the panel (or a Replay button). Saved replays also land in the Clips tab with their file path.</li>
+    </ol>
+    <div style="overflow-x:auto"><table><thead><tr><th>Overlay</th><th>URL</th><th>Size</th><th></th></tr></thead><tbody id="ovl"></tbody></table></div>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="hd.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S=null;
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),1600)};
+const post=p=>HD.set(p);
+const copy=async t=>{try{await navigator.clipboard.writeText(t);toast('Copied')}catch{toast('Copy failed')}};
+
+// tabs
+const TABS=['Live','Scenes','Clips','Ideas','Overlays'];
+$('#nav').innerHTML=TABS.map(t=>`<button data-t="${t}">${t}</button>`).join('');
+const show=t=>{$$('.tab').forEach(s=>s.classList.toggle('on',s.dataset.tab===t));$$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));try{localStorage.hdTab=t}catch{}};
+$('#nav').onclick=e=>e.target.dataset.t&&show(e.target.dataset.t);
+let start='Live';try{start=localStorage.hdTab||'Live'}catch{}show(start);
+
+// bind simple fields: id -> path
+const F={rank:'session.rank',rr:'session.rr',lt1:'lower.title',lt2:'lower.sub',gl:'goal.label',gc:'goal.current',gt:'goal.target',
+  st:'scene.title',ss:'scene.sub',tsp:'ticker.speed',bn:'brand.name',btg:'brand.tagline',bso:'brand.socials',bw:'brand.water',ba:'brand.accent',ou:'obs.url',opw:'obs.password',ors:'obs.replayScene',oms:'obs.mediaSource',mapSel:'session.map'};
+const get=(o,p)=>p.split('.').reduce((a,k)=>a?.[k],o);
+const patch=(p,v)=>{const [a,b]=p.split('.');return{[a]:{[b]:v}}};
+for(const [id,p] of Object.entries(F)){const el=$('#'+id);el.addEventListener('input',()=>{const v=el.type==='number'?Number(el.value):el.value;post(patch(p,v))})}
+$('#tk').addEventListener('input',e=>post({ticker:{items:e.target.value.split('\n').map(s=>s.trim()).filter(Boolean)}}));
+$('#showRank').onchange=e=>post({session:{showRank:e.target.checked}});
+$('#oap').onchange=e=>post({obs:{autoPlay:e.target.checked}});
+const run=async f=>{try{const m=await f();if(m)toast(m)}catch(e){toast(e.message)}};
+$('#oc').onclick=()=>{HD.obs.connect();toast('Connecting to OBS…')};
+const RK=['Instant replay','Wall play','Clutch','Ace','Reckoning'];
+$('#rk').innerHTML=RK.map((k,i)=>`<button class="b${i?'':' a'}" data-rk="${i}">${i?k:'Replay (R)'}</button>`).join('');
+$('#rk').onclick=e=>{const k=RK[e.target.dataset.rk];if(k)run(()=>HD.obs.replay(k))};
+$('#rAgain').onclick=()=>run(HD.obs.again);$('#rBack').onclick=()=>run(HD.obs.back);
+$('#scenes').onclick=e=>e.target.dataset.sc!==undefined&&run(()=>HD.obs.scene(S.live.scenes[e.target.dataset.sc]));
+
+function render(){
+  for(const [id,p] of Object.entries(F)){const el=$('#'+id);if(document.activeElement!==el)el.value=get(S,p)}
+  if(document.activeElement!==$('#tk'))$('#tk').value=S.ticker.items.join('\n');
+  $('#showRank').checked=S.session.showRank;$('#oap').checked=S.obs.autoPlay;
+  const L=S.live||{obs:{}};$('#obsSt').textContent='· '+(L.obs.msg||'');$('#obsSt').style.color=L.obs.ok?'var(--ok)':'var(--accent)';
+  $('#scenes').innerHTML=(L.scenes||[]).length?L.scenes.map((n,i)=>`<button class="b${n===L.scene?' p':''}" data-sc="${i}">${esc(n)}</button>`).join(''):'<span class="mute">Connect OBS to see scenes.</span>';
+  const x=S.session,d=x.rr-x.startRr;
+  $('#wl').textContent=`${x.wins}–${x.losses}–${x.draws}`;
+  const r=$('#rrd');r.textContent=(d>=0?'+':'')+d;r.className='big '+(d>0?'up':d<0?'dn':'');
+  $('#startBtn').textContent=x.startedAt?'End session':'Start session';
+  renderClips();
+}
+
+// session + clock
+$('#startBtn').onclick=()=>post({session:{startedAt:S.session.startedAt?null:Date.now()}});
+const fmt=ms=>{const s=Math.max(0,Math.floor(ms/1000));return`${Math.floor(s/3600)}:${String(Math.floor(s/60)%60).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`};
+setInterval(()=>{if(S)$('#clock').textContent=S.session.startedAt?fmt(Date.now()-S.session.startedAt):'0:00:00'},500);
+
+let hist=[];
+$$('[data-res]').forEach(b=>b.onclick=()=>{const x=S.session,a=Math.abs(Number($('#rrAmt').value)||0),r=b.dataset.res;
+  hist.push({...x});const p={};if(r==='w'){p.wins=x.wins+1;p.rr=x.rr+a}if(r==='l'){p.losses=x.losses+1;p.rr=x.rr-a}if(r==='d')p.draws=x.draws+1;
+  post({session:p});toast(r==='w'?'GG — win logged':r==='l'?'Loss logged':'Draw logged')});
+$('#undo').onclick=()=>{const h=hist.pop();if(!h)return toast('Nothing to undo');post({session:{wins:h.wins,losses:h.losses,draws:h.draws,rr:h.rr}})};
+$('#newSess').onclick=()=>{hist=[];post({session:{wins:0,losses:0,draws:0,startRr:S.session.rr}});toast('Today reset')};
+
+// alerts
+const AL=[['Ace','ACE'],['Clutch','1v3 CLUTCH'],['Wall play','WALL OF THE GAME'],['Ult','RECKONING'],['Win','GG'],['Thrifty','THRIFTY']];
+$('#alerts').innerHTML=AL.map((a,i)=>`<button class="b" data-a="${i}">${a[0]}</button>`).join('');
+const fire=(kind,text)=>post({alert:{id:Date.now(),kind,text}});
+$('#alerts').onclick=e=>{const a=AL[e.target.dataset.a];if(a)fire(S.brand.name,a[1])};
+$('#custBtn').onclick=()=>{const t=$('#custA').value.trim();if(t)fire(S.brand.name,t)};
+
+// lower third
+$('#ltShow').onclick=()=>post({lower:{show:true}});$('#ltHide').onclick=()=>post({lower:{show:false}});
+$('#ltPulse').onclick=()=>{post({lower:{show:true}});setTimeout(()=>post({lower:{show:false}}),8000)};
+$('#gp').onclick=()=>post({goal:{current:S.goal.current+1}});$('#gm').onclick=()=>post({goal:{current:S.goal.current-1}});
+
+// scenes
+const PR=[['Starting','Starting soon','Grab a drink — the tide is coming in'],['BRB','Be right back','Refilling the cove'],['Ending','Thanks for watching','Raid incoming — see you next stream']];
+$('#presets').innerHTML=PR.map((p,i)=>`<button class="b" data-p="${i}">${p[0]}</button>`).join('');
+$('#presets').onclick=e=>{const p=PR[e.target.dataset.p];if(p)post({scene:{title:p[1],sub:p[2]}})};
+$$('[data-cd]').forEach(b=>b.onclick=()=>{const m=+b.dataset.cd;post({scene:{countdownTo:m?Date.now()+m*60000:null}})});
+
+// clips
+const MAPS=['Abyss','Ascent','Bind','Breeze','Corrode','Fracture','Haven','Icebox','Lotus','Pearl','Split','Sunset'];
+$('#mapSel').innerHTML='<option value="">—</option>'+MAPS.map(m=>`<option>${m}</option>`).join('');
+const TAGS=['Highlight','Wall play','Clutch','Funny','Mistake','Tip','Ult'];
+$('#cf').innerHTML+=TAGS.map(t=>`<option>${t}</option>`).join('');
+const saveClips=c=>post({clips:c});
+function mark(){if(!S)return;const t=S.session.startedAt?Date.now()-S.session.startedAt:0;
+  saveClips([{id:Date.now(),t,at:Date.now(),map:'',note:'',tag:'Highlight',stars:3,used:false},...S.clips]);toast('Clip marked at '+fmt(t))}
+$('#markBtn').onclick=mark;
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;const k=e.key.toLowerCase();if(k==='m')mark();if(k==='r')run(()=>HD.obs.replay('Instant replay'))});
+$('#cf').onchange=$('#cu').onchange=renderClips;
+function renderClips(){
+  if(!S)return;const tf=$('#cf').value,uf=$('#cu').value;
+  const list=S.clips.filter(c=>(!tf||c.tag===tf)&&(uf===''||String(+c.used)===uf));
+  $('#clipCount').textContent=`· ${S.clips.length} total, ${S.clips.filter(c=>!c.used).length} unused`;
+  if(document.activeElement&&$('#clips').contains(document.activeElement))return;
+  $('#clips').innerHTML=list.length?list.map(c=>`<tr data-id="${c.id}">
+    <td style="white-space:nowrap">${fmt(c.t)}<div class="mute">${new Date(c.at).toLocaleDateString()}</div></td>
+    <td><select data-k="map"><option value=""></option>${MAPS.map(m=>`<option${m===c.map?' selected':''}>${m}</option>`).join('')}</select></td>
+    <td><input data-k="note" value="${esc(c.note)}" placeholder="e.g. wall cut off A main, 4k">${c.file?`<div class="mute" style="overflow-wrap:anywhere">${esc(c.file.split(/[\\/]/).pop())}</div>`:''}</td>
+    <td><select data-k="tag">${TAGS.map(m=>`<option${m===c.tag?' selected':''}>${m}</option>`).join('')}</select></td>
+    <td><select data-k="stars">${[1,2,3,4,5].map(n=>`<option${n===c.stars?' selected':''}>${n}</option>`).join('')}</select></td>
+    <td><input type="checkbox" data-k="used"${c.used?' checked':''} style="width:24px;height:24px"></td>
+    <td><button class="b" data-del>✕</button></td></tr>`).join(''):`<tr><td colspan="7" class="mute">No clips yet — press M during a game.</td></tr>`;
+}
+$('#clips').addEventListener('change',e=>{const tr=e.target.closest('tr'),k=e.target.dataset.k;if(!k)return;
+  const v=k==='used'?e.target.checked:k==='stars'?+e.target.value:e.target.value;
+  saveClips(S.clips.map(c=>c.id==tr.dataset.id?{...c,[k]:v}:c))});
+$('#clips').addEventListener('click',e=>{if(e.target.dataset.del===undefined)return;const id=e.target.closest('tr').dataset.id;saveClips(S.clips.filter(c=>c.id!=id))});
+$('#copyClips').onclick=()=>copy(S.clips.map(c=>`${fmt(c.t)}  ${c.map||'-'}  [${c.tag}] ${'★'.repeat(c.stars)}  ${c.note}${c.file?'  '+c.file:''}${c.used?'  (used)':''}`).join('\n'));
+
+// ideas
+const FORMATS=['3 tips in 60 seconds','Wall setups guide','Ranked climb episode','Full game commentary','Clutch breakdown','Mistakes Harbour players make','Montage','Reviewing my old VOD','Agent pairing guide','Harbour vs the meta','Only Harbour until next rank','Funny fails compilation'];
+const HOOKS=['This wall wins every retake on {map}','Stop wasting Cove on {map}','Why nobody blocks this on {map}','The Harbour setup pros sleep on','I one-tricked Harbour for 100 games — here\'s what I learned','Your Harbour wall is too early','One util combo that breaks {map} defaults','Harbour is NOT a throw pick — watch this'];
+const reels=[{n:'Map',o:MAPS},{n:'Format',o:FORMATS},{n:'Hook',o:HOOKS}].map(r=>({...r,v:r.o[0],lock:false}));
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function idea(){const [m,f,h]=reels.map(r=>r.v);return{m,f,h:h.replace('{map}',m)}}
+function drawIdeas(){
+  $('#reels').innerHTML=reels.map((r,i)=>`<div class="reel${r.lock?' lock':''}"><span class="mute">${r.n}</span><b>${esc(i===2?idea().h:r.v)}</b><button data-l="${i}">${r.lock?'Locked — unlock':'Lock'}</button></div>`).join('');
+  const {m,f,h}=idea();
+  $('#titles').innerHTML=[h,`Harbour ${f} — ${m}`,`${m} Harbour: ${f.toLowerCase()}`,`I\'m a Harbour one-trick. ${h}.`,`${f} | Harbour on ${m} (Valorant)`].map(t=>`<li>${esc(t)}</li>`).join('');
+  $('#thumbs').innerHTML=['DON\'T DO THIS','1 WALL = WIN',`${m.toUpperCase()} SECRET`,'HARBOUR IS BROKEN?','WATCH THE CORNER'].map(t=>`<li>${t}</li>`).join('');
+  $('#outline').innerHTML=[`0–3s: say the hook on top of the best moment — “${h}”`,`3–10s: show the problem on ${m} (bad wall, team gets traded)`,`10–45s: the fix — ${f.toLowerCase()}, clip by clip, arrows on screen`,`45–55s: replay the win at full speed`,`55–60s: “Follow for more Harbour” + loop back to the hook`].map(t=>`<li>${esc(t)}</li>`).join('');
+}
+$('#reels').onclick=e=>{const i=e.target.dataset.l;if(i===undefined)return;reels[i].lock=!reels[i].lock;drawIdeas()};
+$('#roll').onclick=()=>{reels.forEach(r=>{if(!r.lock)r.v=pick(r.o)});drawIdeas()};
+let saved=[];try{saved=JSON.parse(localStorage.hdIdeas||'[]')}catch{}
+const drawSaved=()=>{$('#saved').innerHTML=saved.length?saved.map((s,i)=>`<li><span class="pill">${esc(s.m)}</span><span class="pill">${esc(s.f)}</span> ${esc(s.h)} <button class="b" data-ds="${i}" style="min-height:32px">✕</button></li>`).join(''):'<li class="mute">Nothing saved yet.</li>'};
+$('#saveIdea').onclick=()=>{saved.unshift(idea());try{localStorage.hdIdeas=JSON.stringify(saved)}catch{}drawSaved();toast('Saved')};
+$('#saved').onclick=e=>{const i=e.target.dataset.ds;if(i===undefined)return;saved.splice(i,1);try{localStorage.hdIdeas=JSON.stringify(saved)}catch{}drawSaved()};
+reels.forEach(r=>r.v=pick(r.o));drawIdeas();drawSaved();
+
+// overlay URLs
+const O=[['Starting / BRB / Ending scene','scene.html','1920×1080'],['BRB scene (fixed text)','scene.html?title=Be%20right%20back&nocount','1920×1080'],['Scorebug (W–L, map, rank)','session.html','900×120'],['Match intro (full screen)','match.html','1920×1080'],['Instant replay banner (put in Replay scene)','replay.html','1920×1080'],['Pop-up alerts','alert.html','1920×1080'],['Lower third','lower.html','1920×1080'],['Ticker bar','ticker.html','1920×56'],['Goal bar','goal.html','600×90'],['Webcam frame (put over cam)','cam.html','480×290']];
+const base=new URL('overlays/',location.href).href;
+$('#ovl').innerHTML=O.map(o=>`<tr><td>${o[0]}</td><td class="url">${base+o[1]}</td><td style="white-space:nowrap">${o[2]}</td><td style="white-space:nowrap"><button class="b" data-c="${base+o[1]}">Copy</button> <a class="b" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="${base+o[1]}">Open</a></td></tr>`).join('');
+$('#ovl').onclick=e=>e.target.dataset.c&&copy(e.target.dataset.c);
+
+// live state (shared with the overlays through OBS's browser storage)
+HD.on(s=>{S=s;$('#conn').classList.toggle('on',!!(s.live.obs&&s.live.obs.ok));render()});
+$('#selfUrl').textContent=location.href.split('#')[0];
+if(!window.obsstudio)$('#dockHint').style.display='block';
+if(window.obsstudio||S.obs.password)HD.obs.connect();
+}
+</script>
+</body></html>

@@ -1,0 +1,34 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="overlay.css"><title>Match intro</title><style>
+body{width:100vw;height:100vh;background:#04161a url(art/starting.jpg) center/cover}
+.vig{position:absolute;inset:0;background:linear-gradient(90deg,#0008,#000c 50%,#0008)}
+.head{position:absolute;left:0;right:0;top:0;height:96px;padding:0 56px;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(180deg,#000b,transparent);font-size:26px;letter-spacing:7px;text-transform:uppercase}
+.mark{font-size:40px;font-weight:900}.mark i{color:var(--accent);font-style:normal}
+.kick{position:absolute;top:220px;left:0;right:0;text-align:center;font-size:34px;letter-spacing:14px;font-weight:700;color:var(--accent);text-transform:uppercase}
+.row{position:absolute;left:0;right:0;top:300px;display:grid;grid-template-columns:1fr 220px 1fr;align-items:center;padding:0 200px}
+.side{display:flex;flex-direction:column;align-items:center;gap:22px;text-align:center}
+.tile{width:260px;height:260px;display:grid;place-items:center;font-size:120px;font-weight:900;border-radius:10px;color:#fff;text-shadow:0 4px 10px #0007;box-shadow:inset 0 1px 0 #fff6,0 0 60px color-mix(in srgb,var(--c) 55%,transparent);background:linear-gradient(145deg,var(--c),color-mix(in srgb,var(--c) 50%,#000))}
+.nm{font-size:110px;font-weight:900;line-height:.9;letter-spacing:3px;text-transform:uppercase;text-shadow:0 6px 30px #000}
+.bar{width:420px;height:4px;background:linear-gradient(90deg,transparent,var(--c),transparent);box-shadow:0 0 18px var(--c)}
+.chips{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}.chips span{padding:6px 16px;font-size:26px;font-weight:700;background:#061519e6;border-bottom:3px solid var(--c)}
+.vs{width:160px;height:160px;margin:auto;border:4px solid var(--accent);transform:rotate(45deg);display:grid;place-items:center;box-shadow:0 0 26px color-mix(in srgb,var(--accent) 60%,transparent),inset 0 0 26px color-mix(in srgb,var(--accent) 35%,transparent)}
+.vs b{transform:rotate(-45deg);font-size:64px;font-weight:900;color:var(--accent)}
+.when{position:absolute;bottom:150px;left:0;right:0;text-align:center;font-size:40px;letter-spacing:9px;color:var(--mute);text-transform:uppercase}
+.line{position:absolute;left:0;right:0;bottom:0}
+</style></head><body><div class="vig"></div>
+<div class="head"><span class="mark" id="mk"></span><span style="font-weight:800" id="tg"></span><span style="opacity:.8"><span class="dia"></span>Match preview</span></div>
+<div class="kick in" id="kk"></div>
+<div class="row in"><div class="side" style="--c:var(--water)"><div class="tile" id="ti"></div><div class="nm" id="nm"></div><div class="bar"></div><div class="chips" id="me"></div></div>
+<div class="vs"><b>VS</b></div>
+<div class="side" style="--c:var(--accent)"><div class="tile" id="mt"></div><div class="nm" id="mp"></div><div class="bar"></div><div class="chips" id="op"></div></div></div>
+<div class="when" id="wh"></div><div class="line hair"></div>
+<script src="../hd.js"></script><script src="overlay.js"></script><script>
+const chips=a=>a.map(x=>'<span>'+esc(x)+'</span>').join('');
+window.render=s=>{const x=s.session,n=s.brand.name,g=x.wins+x.losses+x.draws+1,map=x.map||'Map TBA';
+$('#mk').innerHTML=esc(n.slice(0,1).toUpperCase())+'<i>//</i>';$('#tg').textContent=s.brand.tagline;
+$('#kk').textContent='Ranked · Game '+g;$('#ti').textContent=n.slice(0,2).toUpperCase();$('#nm').textContent=n;
+$('#mt').textContent=map.slice(0,2).toUpperCase();$('#mp').textContent=map;
+$('#me').innerHTML=chips(['Harbour',x.showRank?x.rank:'Ranked',x.rr+' RR']);
+$('#op').innerHTML=chips(['Today '+x.wins+'-'+x.losses,(x.rr-x.startRr>=0?'+':'')+(x.rr-x.startRr)+' RR']);
+$('#wh').textContent=new Date().toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})+' · '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})};
+
+</script></body></html>

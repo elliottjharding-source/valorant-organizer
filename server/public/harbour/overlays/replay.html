@@ -1,0 +1,20 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="overlay.css"><title>Replay banner</title><style>
+.w{position:absolute;inset:0;opacity:0;transition:opacity .35s}.w.on{opacity:1}
+.edge{position:absolute;inset:0;box-shadow:inset 0 0 0 6px color-mix(in srgb,var(--water) 70%,transparent),inset 0 0 120px #000a}
+.bug{position:absolute;left:48px;top:40px;display:flex;align-items:stretch;translate:-40px 0;transition:.5s cubic-bezier(.2,.8,.2,1)}
+.on .bug{translate:0 0}
+.bug b{padding:10px 34px 6px 26px;font-size:46px;font-weight:900;letter-spacing:8px;text-transform:uppercase;background:var(--accent);color:#fff;clip-path:polygon(0 0,100% 0,calc(100% - 20px) 100%,0 100%);box-shadow:0 0 30px var(--accent)}
+.bug span{display:flex;align-items:center;margin-left:-10px;padding:6px 34px 0 30px;font-size:28px;font-weight:800;letter-spacing:5px;text-transform:uppercase;background:linear-gradient(90deg,#0b2229f5,#0b2229c0);clip-path:polygon(20px 0,100% 0,calc(100% - 20px) 100%,0 100%)}
+.rec{position:absolute;right:56px;top:52px;font-size:28px;font-weight:800;letter-spacing:6px;display:flex;align-items:center;gap:12px}
+.rec i{width:16px;height:16px;border-radius:50%;background:var(--accent);box-shadow:0 0 14px var(--accent);animation:bl 1s steps(2) infinite}@keyframes bl{50%{opacity:.2}}
+.foot{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;padding-bottom:26px}
+.foot div{padding:8px 40px 4px;font-size:30px;font-weight:800;letter-spacing:8px;text-transform:uppercase;background:linear-gradient(180deg,#0b2229f0,#061519f0);clip-path:polygon(18px 0,calc(100% - 18px) 0,100% 100%,0 100%)}
+.line{position:absolute;left:0;right:0;bottom:0}
+</style></head><body><div class="w" id="w"><div class="edge"></div>
+<div class="bug"><b>Replay</b><span id="k"></span></div><div class="rec"><i></i>REPLAY</div>
+<div class="foot"><div id="n"></div></div><div class="line hair"></div></div>
+<script src="../hd.js"></script><script src="overlay.js"></script><script>
+const q=new URLSearchParams(location.search);
+window.render=s=>{$('#k').textContent=s.replay.kind||'Instant replay';$('#n').textContent=s.brand.name+' · '+(s.session.map||'Ranked');
+$('#w').classList.toggle('on',q.has('always')||!!s.replay.playing)};
+</script></body></html>

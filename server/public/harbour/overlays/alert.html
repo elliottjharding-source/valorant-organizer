@@ -1,0 +1,12 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="overlay.css"><title>Alert</title><style>
+.a{position:absolute;left:50%;top:15%;translate:-50% 0;display:flex;flex-direction:column;align-items:center;opacity:0;scale:.7;transition:.45s cubic-bezier(.2,1.4,.4,1)}
+.a.on{opacity:1;scale:1}
+.k{padding:6px 34px;font-size:26px;font-weight:900;letter-spacing:9px;text-transform:uppercase;background:var(--accent);color:#fff;clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%);box-shadow:0 0 24px var(--accent)}
+.t{padding:18px 70px 14px;font-size:110px;line-height:1;font-weight:900;letter-spacing:6px;text-transform:uppercase;text-shadow:0 0 40px color-mix(in srgb,var(--water) 60%,transparent)}
+.sh{position:absolute;inset:0;background:linear-gradient(110deg,transparent 40%,#ffffff40 50%,transparent 60%) no-repeat;background-size:300% 100%;background-position:100% 0}
+.a.on .sh{animation:sh 1.1s .2s ease-out}@keyframes sh{to{background-position:-100% 0}}
+</style></head><body><div class="a" id="a"><div class="k" id="k"></div><div class="t panel" id="t"></div></div>
+<script src="../hd.js"></script><script src="overlay.js"></script><script>
+let last=null,tm;window.render=s=>{const a=s.alert;if(last===null){last=a.id;return}if(a.id===last)return;last=a.id;
+$('#k').textContent=a.kind;$('#t').innerHTML=esc(a.text)+'<div class="sh"></div>';const el=$('#a');el.classList.remove('on');void el.offsetWidth;el.classList.add('on');clearTimeout(tm);tm=setTimeout(()=>el.classList.remove('on'),4500)};
+</script></body></html>

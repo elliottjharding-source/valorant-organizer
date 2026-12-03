@@ -1,0 +1,10 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="overlay.css"><title>Goal</title><style>
+.g{position:absolute;left:10px;right:10px;top:10px;padding:14px 22px 16px}
+.row{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;text-transform:uppercase}
+.row b{font-size:24px;font-weight:800;letter-spacing:4px}.row span{font-size:26px;font-weight:900}
+.tr{height:14px;background:#ffffff14;clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+.f{height:100%;background:linear-gradient(90deg,var(--water),var(--accent));box-shadow:0 0 14px var(--water);transition:width 1s}
+</style></head><body><div class="g panel"><div class="row"><b><span class="dia"></span><span id="l"></span></b><span id="v"></span></div><div class="tr"><div class="f" id="f"></div></div></div>
+<script src="../hd.js"></script><script src="overlay.js"></script><script>
+window.render=s=>{const g=s.goal;$('#l').textContent=g.label;$('#v').textContent=g.current+' / '+g.target;$('#f').style.width=Math.min(100,g.current/Math.max(1,g.target)*100)+'%'};
+</script></body></html>
