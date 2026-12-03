@@ -1,54 +1,78 @@
-# Discord pitch (copy and paste)
+# Discord pitch (copy and paste, flashy edition)
 
-Fill in `[date]` and `[invite]`. Always check each server's self-promo rules, or ask a mod, before posting. Don't post the same message in lots of channels.
+Fill in `[date]`, `[invite]`, `[prize]`. Attach the banner (`https://valorant-tournaments.onrender.com/art/ad-banner.png`, save the image and upload it, or paste the link) so the post gets a big picture. Check each server's self-promo rules or ask a mod first, and don't post the same message in lots of channels.
 
-## Short ad (for LFG / self-promo channels)
+The easy way for your own server: Admin → Discord tab → **📣 Post event ad**. The bot posts the banner, countdown, signup count, prizes and buttons for you.
 
-**🎮 FREE OCE Valorant Tournament: [date]**
-Solo, duo, trio or full stack, anyone can join. We build the teams.
-📺 Live stream, bracket and stats
-🏆 [prize / bragging rights]
-Sign up: https://valorant-tournaments.onrender.com
-Discord: [invite]
+---
 
-*Not endorsed by Riot Games.*
+## Flashy post (for your announcements channel or a partner server)
 
-## Longer announcement (for your own announcements channel or a partner server)
+```
+https://valorant-tournaments.onrender.com/art/ad-banner.png
+```
+# 🔥 OCE TOURNAMENTS IS LIVE 🔥
+## 🎮 FREE Valorant · Oceania · Any group size
+> **📅 When:** [date] (<t:UNIX_TIME:R>)
+> **👥 Who:** Solo, duo, trio or full stack. We build the teams.
+> **🏆 Prize:** [prize]
 
-**OCE Tournaments is back: [date]**
+### ⚡ Why you'll want in
+🔴 **Real bracket** with live scores and a stream overlay
+🪪 **Your own player card** and profile page
+📊 **Season leaderboard** and Hall of Fame
+🔮 **Pick'em** so even spectators can win
+🛡️ **Friendly and fair**, OCE only
 
-Free tournaments for Valorant players in Australia and New Zealand.
+### 🚀 How to join (60 seconds)
+**1️⃣** Sign up: https://valorant-tournaments.onrender.com
+**2️⃣** Join the Discord: [invite]
+**3️⃣** Check in on match day and bring your squad
 
-**How it works**
-1. Sign up on the site (solo or with friends, we place you on a team)
-2. Check in before the event
-3. Your captain gets a private map-veto link, picks maps and shares the party code
-4. Watch the bracket and results live, and make your picks in Pick'em
+-# Free to enter · Not endorsed by Riot Games
+||@everyone|| *(only if your server allows it)*
 
-**Why play**
-▫️ Real bracket, live overlay and stream
-▫️ Your own player card and profile page
-▫️ Season leaderboard and Hall of Fame
-▫️ Friendly, fair, OCE only
+> Tip: get the live countdown by replacing `UNIX_TIME` with your start time in seconds (see https://hammertime.cyou), or use the bot's event ad, which does it for you.
 
-Sign up: https://valorant-tournaments.onrender.com
-Join the Discord: [invite]
+---
 
-*Not endorsed by Riot Games.*
+## Short flashy ad (LFG and self-promo channels)
+
+# 🎮 FREE OCE Valorant Tournament
+**📅 [date]** · Solo / duo / trio / stack · We build the teams
+📺 Live stream · 🏆 [prize]
+👉 https://valorant-tournaments.onrender.com
+💬 [invite]
+-# Not endorsed by Riot Games
+
+---
 
 ## One-liner (bio, status, replies)
 
-Free OCE Valorant tournaments, any group size welcome: https://valorant-tournaments.onrender.com
+🔥 Free OCE Valorant tournaments, any group size welcome → https://valorant-tournaments.onrender.com
 
-## DM to a team captain (keep it short, one message only)
+---
 
+## Hype posts
+
+**Day before**
+## ⏰ TOMORROW
+OCE Tournaments starts **[time]**. Check in on your personal page and get your squad ready. 🔥
+
+**One hour before**
+## 🔴 STARTING SOON
+We go live in 1 hour: [stream link]. Good luck to every team. 💪
+
+**Results night**
+## 🏆 GG EVERYONE
+Results, MVP and recaps are up: https://valorant-tournaments.onrender.com 🎉 Next event: [date]
+
+---
+
+## DMs (keep short, one message only)
+
+**To a team captain**
 Hey, I run free OCE Valorant tournaments and we have one on [date]. Your team would be a great fit. Sign-ups are here: https://valorant-tournaments.onrender.com and there's a Discord at [invite]. Happy to answer any questions.
 
-## DM to a server owner / mod (ask first, don't just post)
-
+**To a server owner or mod (ask first, don't just post)**
 Hi, I run free OCE Valorant tournaments. Would it be OK to share an event post in your server? It's free to enter and it's for OCE players. I can send the post for you to look at first.
-
-## Reminder posts (day before, one hour before)
-
-⏰ **Tomorrow:** OCE Tournaments starts [time]. Check in on your personal page and be ready.
-🔴 **Starting soon:** we're live at [stream link]. Good luck to every team.

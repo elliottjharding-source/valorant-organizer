@@ -512,6 +512,21 @@ You'll ban/pick maps and choose your starting side when it's your turn. Anyone c
       try {
         if (p === '/api/admin/discord/ticket-panel' && req.method === 'POST') { const b = JSON.parse(await h.readBody(req, 1e3)); return h.json(200, await postTicketPanel(/^\d{5,25}$/.test(String(b.channelId || '')) ? String(b.channelId) : '')), true; }
         if (p === '/api/admin/discord/commands' && req.method === 'POST') { await bot('PUT', `/applications/${c.clientId}/guilds/${c.guildId}/commands`, COMMANDS); return h.json(200, { ok: true }), true; }
+        if (p === '/api/admin/discord/event-ad' && req.method === 'POST') {
+          const b = JSON.parse(await h.readBody(req, 1e3)), db = getDb ? getDb() : { tournaments: [], signups: [] }, t = (db.tournaments || []).find(x => x.id === b.tid) || pubT();
+          if (!t || !VT) return h.json(404, { error: 'No tournament to advertise yet. Publish one first.' }), true;
+          const ts = t.startDate ? Math.floor(VT.parseTz(t.startDate, VT.okTz(t.tz || VT.DEF_TZ)) / 1000) : 0, taken = (t.players || []).length + (db.signups || []).filter(x => x.tid === t.id).length, base = publicBase(), site = base || '';
+          const desc = String(t.description || VT.autoDescription(t) || '').replace(/\s+/g, ' ').slice(0, 420);
+          const fields = [{ name: '🎮 Format', value: `${VT.FORMATS[VT.fmtOf(t)]} · BO${t.bo}`, inline: true }, { name: '👥 Players', value: `${taken}/${t.maxPlayers || 50} signed up`, inline: true }];
+          if (!isNaN(ts) && ts > 0) fields.unshift({ name: '📅 When', value: `<t:${ts}:F>\n<t:${ts}:R>`, inline: false });
+          const pz = String(t.prizes || '').split('\n')[0].trim(); if (pz) fields.push({ name: '🏆 Prizes', value: pz.slice(0, 200), inline: false });
+          const emb = { title: `🔥 ${t.name}: ${t.signupsOpen ? 'signups are OPEN' : 'starting soon'}`, description: `**Free to enter · OCE only · solo, duo, trio or full stack**\n${desc}`, color: 0xff4655, fields, footer: { text: 'Free to enter · Not endorsed by Riot Games' } };
+          const banner = absUrl('/art/ad-banner.png'); if (banner) emb.image = { url: banner };
+          const btns = []; if (site) btns.push(['Sign up', site + '/#signup']); if (/^https?:/.test(t.stream || '')) btns.push(['Watch live', t.stream]); const inv = store.invite || ''; if (inv) btns.push(['Join Discord', inv]);
+          const ping = b.ping === 'everyone' ? '@everyone' : b.ping === 'here' ? '@here' : undefined, ch = await announceChannelId();
+          await bot('POST', `/channels/${ch}/messages`, { content: ping, embeds: [emb], components: btns.length ? [linkRow(btns)] : [], allowed_mentions: ping ? { parse: [b.ping] } : { parse: [] } });
+          return h.json(200, { ok: true, channel: ch }), true;
+        }
         if (p === '/api/admin/discord/dedupe' && req.method === 'POST') {
           const b = JSON.parse(await h.readBody(req, 1e3)), all = (await bot('GET', `/guilds/${c.guildId}/channels`)) || [], st = store.setup || { channels: {}, categories: {} };
           const keyOf = x => { if (x.type === 4) return Object.keys(CAT_ALIAS).find(k => CAT_ALIAS[k].includes(norm(x.name))) && 'cat:' + Object.keys(CAT_ALIAS).find(k => CAT_ALIAS[k].includes(norm(x.name))); const k = Object.keys(CH_ALIAS).find(k => (CH_TYPE[k] || 0) === x.type && CH_ALIAS[k].includes(norm(x.name))); return k && 'ch:' + k; };

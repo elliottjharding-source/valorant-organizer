@@ -128,3 +128,15 @@ test('Discord: result embeds, live board and slash-command answers', async () =>
   d = await cmd('standings'); assert.match(d.embeds[0].description || d.embeds[0].title, /bracket|Embed Cup/);
   d = await cmd('stats'); assert.equal(d.flags, 64); assert.match(JSON.stringify(d.embeds[0]), /No stats yet|Verify/);
 });
+
+test('Discord event ad: flashy embed with banner, countdown and buttons; optional ping', async () => {
+  const before = (messages['777'] || []).length;
+  await fetch(B + '/api/state', { method: 'PUT', headers: H, body: JSON.stringify({ tournaments: [{ id: 'ad1', name: 'Winter Cup', tz: 'UTC', signupsOpen: true, startDate: '2099-03-01T19:00', stream: 'https://twitch.tv/oce', prizes: '1st $200\n2nd $100', teams: [], players: [], matches: [] }] }) });
+  assert.equal((await fetch(B + '/api/admin/discord/event-ad', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '1.2.3.4' }, body: '{}' })).status, 401);
+  assert.equal((await fetch(B + '/api/admin/discord/event-ad', { method: 'POST', headers: H, body: JSON.stringify({ tid: 'ad1' }) })).status, 200);
+  const m = messages['777'][before]; assert.match(m.embeds[0].title, /Winter Cup: signups are OPEN/); assert.equal(m.embeds[0].image.url, 'https://site.example/art/ad-banner.png');
+  assert.ok(m.embeds[0].fields.some(f => /<t:\d+:F>/.test(f.value)), 'Discord countdown timestamp'); assert.ok(m.embeds[0].fields.some(f => /\$200/.test(f.value)), 'prizes');
+  assert.deepEqual(m.components[0].components.map(c => c.label), ['Sign up', 'Watch live']); assert.ok(!m.content, 'no ping by default');
+  await fetch(B + '/api/admin/discord/event-ad', { method: 'POST', headers: H, body: JSON.stringify({ tid: 'ad1', ping: 'everyone' }) }); assert.equal(messages['777'][before + 1].content, '@everyone');
+  assert.equal((await fetch(B + '/art/ad-banner.png')).status, 200);
+});
