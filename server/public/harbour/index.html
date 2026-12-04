@@ -80,7 +80,7 @@ th{color:var(--mute);font-weight:600;font-size:13px}
     </div>
     <div class="row" style="margin-top:10px">
       <label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);flex:0 1 auto;padding-right:14px"><input type="checkbox" id="wal" style="width:22px;height:22px">Multi-kill alerts on stream</label>
-      <label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);flex:0 1 auto;padding-right:14px"><input type="checkbox" id="wrp" style="width:22px;height:22px">Replay the round's clips on stream when the round ends</label><button class="b" id="wplay" style="flex:0 0 auto">Round over — replay now</button>
+      <label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);flex:0 1 auto;padding-right:14px"><input type="checkbox" id="wrp" style="width:22px;height:22px">Replay the round's clips on stream when the round ends</label><label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);flex:0 1 auto;padding-right:14px"><input type="checkbox" id="wfx" style="width:22px;height:22px">Zoom + flash on kills</label><button class="b" id="wplay" style="flex:0 0 auto">Round over — replay now</button>
     </div>
     <div class="row" style="margin-top:10px"><button class="b p" id="wgo">Start watching</button></div>
     <div class="row" style="margin-top:10px;align-items:center">
@@ -263,6 +263,7 @@ $('#oap').onchange=e=>post({obs:{autoPlay:e.target.checked}});
 $('#wmin').onchange=e=>post({watch:{minKills:+e.target.value}});
 $('#wal').onchange=e=>post({watch:{alerts:e.target.checked}});
 $('#wrp').onchange=e=>post({watch:{showReplay:e.target.checked}});
+$('#wfx').onchange=e=>post({watch:{fx:e.target.checked}});
 $('#wplay').onclick=()=>run(HD.watch.endRound);
 $('#wgo').onclick=()=>run(async()=>HD.watch.running()?HD.watch.stop():HD.watch.start());
 const run=async f=>{try{const m=await f();if(m)toast(m)}catch(e){toast(e.message)}};
@@ -280,7 +281,7 @@ function render(){
   $('#showRank').checked=S.session.showRank;$('#dockHint').style.display=(S.live.obs&&S.live.obs.ok)?'none':'block';
   {const w=S.watch,lw=(S.live&&S.live.watch)||{};const sel=$('#wsrc'),opts=(S.live.inputs||[]).slice();if(w.source&&!opts.includes(w.source))opts.unshift(w.source);
    const html='<option value="">— pick —</option>'+opts.map(n=>`<option>${esc(n)}</option>`).join('');if(sel.dataset.h!==html){sel.innerHTML=html;sel.dataset.h=html}
-   if(document.activeElement!==sel)sel.value=w.source||'';$('#wmin').value=String(w.minKills);$('#wal').checked=w.alerts;$('#wrp').checked=w.showReplay;
+   if(document.activeElement!==sel)sel.value=w.source||'';$('#wmin').value=String(w.minKills);$('#wal').checked=w.alerts;$('#wrp').checked=w.showReplay;$('#wfx').checked=w.fx!==false;
    $('#wgo').textContent=lw.running?'Stop watching':'Start watching';$('#wgo').className='b '+(lw.running?'a':'p');
    $('#wSt').textContent=lw.running?`· watching at ${lw.fps} fps`:'· off';$('#wSt').style.color=lw.running?'var(--ok)':'';
    $('#wbar').style.width=Math.min(100,(lw.score||0)/0.5*100)+'%';

@@ -10,11 +10,17 @@
 .foot{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;padding-bottom:26px}
 .foot div{padding:8px 40px 4px;font-size:30px;font-weight:800;letter-spacing:8px;text-transform:uppercase;background:linear-gradient(180deg,#0b2229f0,#061519f0);clip-path:polygon(18px 0,calc(100% - 18px) 0,100% 100%,0 100%)}
 .line{position:absolute;left:0;right:0;bottom:0}
+.fl{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}.fl.go{animation:fl .32s ease-out}@keyframes fl{0%{opacity:.85}100%{opacity:0}}
+.pop{position:absolute;left:0;right:0;top:58%;text-align:center;font-size:120px;font-weight:900;letter-spacing:10px;text-transform:uppercase;color:#fff;text-shadow:0 0 30px var(--accent),0 6px 0 #0008;opacity:0}
+.pop.go{animation:pop .9s cubic-bezier(.2,.9,.2,1)}@keyframes pop{0%{opacity:0;transform:scale(1.6)}12%{opacity:1;transform:scale(1)}75%{opacity:1}100%{opacity:0;transform:scale(.96)}}
 </style></head><body><div class="w" id="w"><div class="edge"></div>
 <div class="bug"><b>Replay</b><span id="k"></span></div><div class="rec"><i></i>REPLAY</div>
-<div class="foot"><div id="n"></div></div><div class="line hair"></div></div>
+<div class="foot"><div id="n"></div></div><div class="line hair"></div></div><div class="fl" id="fl"></div><div class="pop" id="pop"></div>
 <script src="../hd.js"></script><script src="overlay.js"></script><script>
 const q=new URLSearchParams(location.search);
 window.render=s=>{$('#k').textContent=s.replay.kind||'Instant replay';$('#n').textContent=s.brand.name+' · '+(s.session.map||'Ranked');
-$('#w').classList.toggle('on',q.has('always')||!!s.replay.playing)};
+$('#w').classList.toggle('on',q.has('always')||!!s.replay.playing);
+if(window._fx===undefined)window._fx=s.replay.fx||0;
+if(s.replay.fx&&s.replay.fx!==window._fx){window._fx=s.replay.fx;if(s.replay.playing&&Date.now()-s.replay.fx<3000){
+ for(const id of ['fl','pop']){const e=$('#'+id);e.classList.remove('go');void e.offsetWidth;e.classList.add('go')}$('#pop').textContent=s.replay.fxText||''}}};
 </script></body></html>

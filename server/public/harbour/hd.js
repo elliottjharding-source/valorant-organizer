@@ -14,7 +14,7 @@
     clips: [],
     obs: { url: 'ws://127.0.0.1:4455', password: '', replayScene: 'Replay', mediaSource: 'Replay Media', autoPlay: true },
     replay: { id: 0, playing: false, kind: 'Instant replay' },
-    watch: { source: '', minKills: 1, alerts: true, showReplay: true, bufferSec: 150 },
+    watch: { source: '', minKills: 1, alerts: true, showReplay: true, bufferSec: 150, fx: true },
     layout: { screen: 'game', score: true, cam: true, goal: false, ticker: false, lower: true, camX: 1452, camY: 300, camW: 452, camH: 290, scoreY: 400 },
     live: { obs: { ok: false, msg: 'Not connected' }, scenes: [], scene: '', inputs: [], watch: { running: false, fps: 0, score: 0, ready: {}, log: [] } },
   };
@@ -282,7 +282,8 @@
     if (W.playing) return;
     W.playing = true;
     const n = ks.length, label = n > 2 ? 'Round replay · ' + n + ' kills' : n === 2 ? 'Double kill' : 'Kill';
-    const segs = cuts(ks), inputName = state.obs.mediaSource, rb = W.rbSec || 30;
+    const segs = cuts(ks), inputName = state.obs.mediaSource, rb = W.rbSec || 30, K = ks.slice().sort((x, y) => x - y);
+    await prepZoom().catch(() => {});
     files.forEach(f => f.start = f.end - rb);
     wlog('Round over — ' + n + ' kill' + (n > 1 ? 's' : '') + ', replaying' + (n > 2 ? ' the round' : '') + (segs.length > 1 ? ', skipping ' + (segs.length - 1) + ' gap' + (segs.length > 2 ? 's' : '') : ''));
     let cur = null, started = false;
@@ -309,12 +310,15 @@
         if (f !== cur) await load(f);
         if (from < f.start) from = f.start; // older than anything saved
         const end = Math.min(to, f.end);
+        let ki = K.findIndex(k => k >= from - 0.05); if (ki < 0) ki = K.length;
         await obs.call('SetMediaInputCursor', { inputName, mediaCursor: Math.max(0, Math.round((from - f.start) * 1000)) }).catch(() => {});
         if (i > 0) setTimeout(() => state.replay.playing && set({ replay: { kind: label } }), 700);
         for (let g = 0; g < 600 && state.replay.playing; g++) {
           const r = await obs.batch([{ requestType: 'Sleep', requestData: { sleepMillis: 150 } }, { requestType: 'GetMediaInputStatus', requestData: { inputName } }]).catch(() => []);
           const m = (r[1] && r[1].responseData) || {};
-          if (f.start + m.mediaCursor / 1000 >= end || m.mediaState === 'OBS_MEDIA_STATE_ENDED') break;
+          const pos = f.start + m.mediaCursor / 1000;
+          while (ki < K.length && K[ki] <= pos + 0.12 && K[ki] <= end) { killFx(ki + 1, K.length); ki++; } // a little early: OBS lags behind the cursor
+          if (pos >= end || m.mediaState === 'OBS_MEDIA_STATE_ENDED') break;
         }
         from = end;
       }
@@ -322,6 +326,33 @@
     W.playing = false;
     if (state.replay.playing) await back();
   }
+  // ---- kill effects on the live replay: white flash (overlay) + zoom punch (crop on the replay media) ----
+  const Z = { id: null, base: null };
+  async function prepZoom() {
+    const sceneName = state.obs.replayScene, sourceName = state.obs.mediaSource;
+    Z.id = (await obs.call('GetSceneItemId', { sceneName, sourceName })).sceneItemId;
+    let t = (await obs.call('GetSceneItemTransform', { sceneName, sceneItemId: Z.id })).sceneItemTransform;
+    if (!t.boundsType || t.boundsType === 'OBS_BOUNDS_NONE') { // zoom needs the media to fill a box: make it full screen
+      const v = await obs.call('GetVideoSettings');
+      await obs.call('SetSceneItemTransform', { sceneName, sceneItemId: Z.id, sceneItemTransform: { positionX: 0, positionY: 0, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: v.baseWidth, boundsHeight: v.baseHeight } });
+      t = (await obs.call('GetSceneItemTransform', { sceneName, sceneItemId: Z.id })).sceneItemTransform;
+    }
+    Z.base = t;
+  }
+  function killFx(n, of) {
+    if (state.watch.fx === false) return;
+    set({ replay: { fx: Date.now(), fxText: n === of && of > 2 ? (of === 5 ? 'ACE' : of + 'K') : 'Kill ' + n + (of > 1 ? '/' + of : '') } });
+    const b = Z.base; if (Z.id == null || !b || !b.sourceWidth) return;
+    const steps = [1.06, 1.12, 1.18, 1.16, 1.13, 1.10, 1.08, 1.06, 1.045, 1.03, 1.02, 1.01, 1];
+    const req = [];
+    for (const z of steps) {
+      const cx = Math.round(b.sourceWidth * (1 - 1 / z) / 2), cy = Math.round(b.sourceHeight * (1 - 1 / z) / 2);
+      req.push({ requestType: 'SetSceneItemTransform', requestData: { sceneName: state.obs.replayScene, sceneItemId: Z.id, sceneItemTransform: { cropLeft: b.cropLeft + cx, cropRight: b.cropRight + cx, cropTop: b.cropTop + cy, cropBottom: b.cropBottom + cy } } });
+      req.push({ requestType: 'Sleep', requestData: { sleepMillis: 33 } });
+    }
+    obs.batch(req).catch(() => {});
+  }
+
   // round over: save one replay covering the whole round, then play it
   function endRound(why) {
     clearTimeout(W.fall);

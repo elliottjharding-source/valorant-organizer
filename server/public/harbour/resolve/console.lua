@@ -10,6 +10,8 @@ local PRE      = 3       -- seconds kept before a kill
 local POST     = 2       -- seconds kept after a kill
 local GAP      = 10      -- kills further apart than this: skip ahead to PRE seconds before the next one
 local SETUP    = 8       -- include utility used up to this many seconds before a kill
+local ZOOM     = 1.18    -- zoom punch on each kill (1 = off)
+local FLASH    = true    -- white flash on each kill
 -- Clip list from Harbour Desk (file|stars|tag|map|note|kill times|util name@time;...|saved at|round).
 -- Times are seconds from the start, or negative = seconds before the end of the replay.
 local LIST = [[
@@ -101,6 +103,45 @@ local COLORS = { [5] = "Orange", [4] = "Yellow", [3] = "Teal", [2] = "Blue", [1]
 local tlFps = tonumber(tl:GetSetting("timelineFrameRate")) or 60
 local at, placed, folder = 0, 0, nil
 
+-- zoom punch + white flash at each kill, as a Fusion comp on the clip (frames from the clip's first frame)
+fxWarned = false
+function effects(item, hits)
+  local comp = item:AddFusionComp()
+  if not comp then error("no comp") end
+  comp:Lock()
+  local mi, mo = comp:FindTool("MediaIn1"), comp:FindTool("MediaOut1")
+  local a = comp:GetAttrs() or {}
+  local base = a.COMPN_RenderStart or 0
+  local last = mi
+  if ZOOM > 1 then
+    local xf = comp:AddTool("Transform")
+    xf:ConnectInput("Input", last); last = xf
+    xf:AddModifier("Size", "BezierSpline")
+    xf:SetInput("Size", 1, base)
+    for _, h in ipairs(hits) do
+      local k = base + h
+      xf:SetInput("Size", 1, k - 1)
+      xf:SetInput("Size", ZOOM, k + 3)
+      xf:SetInput("Size", 1 + (ZOOM - 1) * 0.35, k + 12)
+      xf:SetInput("Size", 1, k + 22)
+    end
+  end
+  if FLASH then
+    local bc = comp:AddTool("BrightnessContrast")
+    bc:ConnectInput("Input", last); last = bc
+    bc:AddModifier("Gain", "BezierSpline"); bc:AddModifier("Brightness", "BezierSpline")
+    bc:SetInput("Gain", 1, base); bc:SetInput("Brightness", 0, base)
+    for _, h in ipairs(hits) do
+      local k = base + h
+      bc:SetInput("Gain", 1, k - 1); bc:SetInput("Brightness", 0, k - 1)
+      bc:SetInput("Gain", 1.9, k); bc:SetInput("Brightness", 0.35, k)
+      bc:SetInput("Gain", 1, k + 6); bc:SetInput("Brightness", 0, k + 6)
+    end
+  end
+  mo:ConnectInput("Input", last)
+  comp:Unlock()
+end
+
 -- put c from a to b (seconds in the file) on the timeline, with markers {t (file seconds), color, name, note}
 local function place(c, a, b, stars, marks)
   local s = math.max(0, math.floor(a * c.fps))
@@ -110,9 +151,18 @@ local function place(c, a, b, stars, marks)
   if not (r and r[1]) then return end
   placed = placed + 1
   pcall(function() r[1]:SetClipColor(COLORS[stars or 3]) end)
+  local hits = {}
   for _, m in ipairs(marks) do
     local f = math.floor(m.t * c.fps)
-    if f >= s and f <= e then pcall(function() tl:AddMarker(at + math.floor((f - s) * tlFps / c.fps), m.color, m.name, m.note, 1) end) end
+    if f >= s and f <= e then
+      local tf = math.floor((f - s) * tlFps / c.fps)
+      pcall(function() tl:AddMarker(at + tf, m.color, m.name, m.note, 1) end)
+      if m.color == "Red" then hits[#hits + 1] = tf end
+    end
+  end
+  if #hits > 0 and (ZOOM > 1 or FLASH) then
+    local ok = pcall(effects, r[1], hits)
+    if not ok and not fxWarned then fxWarned = true; print("Harbour Edit: couldn't add zoom/flash (Fusion not available) - cuts and markers are still done") end
   end
   at = at + math.floor((e - s + 1) * tlFps / c.fps)
   folder = folder or (c.item:GetClipProperty("File Path") or ""):match("^(.*)[/\\]")
