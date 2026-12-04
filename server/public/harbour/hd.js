@@ -87,7 +87,7 @@
   obs.connect = function () {
     const { url, password } = state.obs; clearTimeout(obs.retry);
     try { obs.ws && (obs.ws.onclose = null, obs.ws.close()); } catch {}
-    let ws; try { ws = obs.ws = new WebSocket(url); } catch { return status(false, 'Bad WebSocket URL'); }
+    let ws; try { ws = obs.ws = new WebSocket(url); } catch (e) { return status(false, /insecure|security|mixed/i.test(String(e)) ? 'This browser blocks connecting to OBS — use Chrome' : 'Bad WebSocket URL — use ws://127.0.0.1:4455'); }
     obs.ready = false;
     ws.onmessage = async m => {
       const { op, d } = JSON.parse(m.data);
@@ -100,9 +100,14 @@
       else if (op === 9) { const p = obs.pending.get(d.requestId); if (!p) return; obs.pending.delete(d.requestId); p.ok(d.results || []); }
       else if (op === 7) { const p = obs.pending.get(d.requestId); if (!p) return; obs.pending.delete(d.requestId); d.requestStatus.result ? p.ok(d.responseData || {}) : p.bad(new Error(d.requestStatus.comment || 'OBS error ' + d.requestStatus.code)); }
     };
+    let opened = false; ws.onopen = () => { opened = true; };
     ws.onclose = e => {
       obs.ready = false;
-      status(false, e.code === 4009 ? 'Wrong OBS password' : 'OBS not connected');
+      const safari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
+      status(false, e.code === 4009 ? 'Wrong OBS password — copy it again from OBS → Tools → WebSocket Server Settings → Show Connect Info'
+        : opened ? 'OBS closed the connection' + (e.code ? ' (' + e.code + ')' : '')
+        : safari ? 'Safari blocks this — open the panel in Chrome'
+        : "Can't reach OBS — is OBS open with Tools → WebSocket Server Settings → Enable WebSocket server ticked (port 4455)? If Chrome asked to access apps on this device, click Allow (or site settings → Local network access → Allow)");
       if (e.code !== 4009 && obs.ws === ws) obs.retry = setTimeout(obs.connect, 5000);
     };
   };

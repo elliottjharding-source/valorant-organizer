@@ -54,6 +54,7 @@ th{color:var(--mute);font-weight:600;font-size:13px}
 </header>
 <div id="dockHint" style="display:none;padding:12px max(3vw,14px);background:#3a1d14;border-bottom:1px solid var(--accent)">
   <b>Keep this tab open while you stream.</b> Use Chrome. To connect OBS: OBS → Tools → WebSocket Server Settings → Enable, then paste the password in <b>Scenes → OBS connection</b> (Chrome may ask to allow access to apps on this device — click Allow).
+  <div id="obsWhy" style="margin-top:6px;color:#ffb39f"></div>
 </div>
 <nav id="nav"></nav>
 <main>
@@ -149,6 +150,7 @@ th{color:var(--mute);font-weight:600;font-size:13px}
     <div class="row"><div><label for="ors">Replay scene name</label><input id="ors"></div><div><label for="oms">Media source name</label><input id="oms"></div></div>
     <label style="display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--ink)"><input type="checkbox" id="oap" style="width:22px;height:22px"> Auto-play every saved replay</label>
     <div class="row" style="margin-top:10px"><button class="b p" id="oc">Connect</button></div>
+    <p id="obsWhy2" style="margin:10px 0 0"></p>
   </div>
   <div class="card">
     <h2>Branding</h2>
@@ -284,7 +286,7 @@ function render(){
   const L2=S.layout,on=L2.screen==='scene'?({'Be right back':'brb','Thanks for watching':'ending'}[S.scene.title]||'starting'):L2.screen;
   $$('[data-scr]').forEach(b=>b.classList.toggle('p',b.dataset.scr===on));
   $$('[data-lay]').forEach(c=>c.checked=!!L2[c.dataset.lay]);$('#oap').checked=S.obs.autoPlay;
-  const L=S.live||{obs:{}};$('#obsSt').textContent='· '+(L.obs.msg||'');$('#obsSt').style.color=L.obs.ok?'var(--ok)':'var(--accent)';
+  const L=S.live||{obs:{}};$('#obsSt').textContent='· '+(L.obs.msg||'');$('#obsSt').style.color=L.obs.ok?'var(--ok)':'var(--accent)';$('#obsWhy').textContent=L.obs.ok?'':'OBS: '+(L.obs.msg||'');$('#obsWhy2').textContent=L.obs.msg||'';$('#obsWhy2').style.color=L.obs.ok?'var(--ok)':'var(--accent)';$('#obsSt').textContent=L.obs.ok?'· OBS connected':'· not connected';
   $('#scenes').innerHTML=(L.scenes||[]).length?L.scenes.map((n,i)=>`<button class="b${n===L.scene?' p':''}" data-sc="${i}">${esc(n)}</button>`).join(''):'<span class="mute">Connect OBS to see scenes.</span>';
   const x=S.session,d=x.rr-x.startRr;
   $('#wl').textContent=`${x.wins}–${x.losses}–${x.draws}`;
