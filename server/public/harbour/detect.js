@@ -47,7 +47,7 @@
     constructor() { this.reset(); }
     reset() {
       this.on = false; this.onSince = 0; this.offSince = -1; this.pending = null; this.streak = 0; this.lastKill = -1e9;
-      this.ready = {}; this.cnt = {}; this.score = 0; this.levels = {};
+      this.ready = {}; this.cnt = {}; this.score = 0; this.levels = {}; this.refill = {}; this.lastRound = -1e9; this.hudGone = -1e9;
     }
     push(t, d) {
       const ev = [], s = ringScore(d); this.score = s;
@@ -71,9 +71,12 @@
       }
       const used = Object.keys(now).filter(k => now[k][0] === 1 && now[k][1] === 0);
       const back = Object.keys(now).filter(k => now[k][0] === 0 && now[k][1] === 1);
-      if (used.length >= 3) ev.push({ type: 'hud-gone', t }); // death / round end / menu: not util
+      if (used.length >= 3) { this.hudGone = t; ev.push({ type: 'hud-gone', t }); } // death / round end / menu: not util
       else for (const k of used) ev.push({ type: 'util', t: t - 0.2, slot: k, name: UTIL[k] });
-      if (back.length >= 2) { this.streak = 0; ev.push({ type: 'round', t }); } // abilities refilled: buy phase
+      // new round = 2+ abilities refill within 8 s (buy phase), not just a HUD flicker or switching who you spectate
+      for (const k of back) this.refill[k] = t;
+      const recent = Object.keys(this.refill).filter(k => t - this.refill[k] <= 8);
+      if (back.length && recent.length >= 2 && t - this.lastRound > 20 && t - this.hudGone > 4) { this.lastRound = t; this.refill = {}; this.streak = 0; ev.push({ type: 'round', t }); }
       else if (back.includes('X')) ev.push({ type: 'ult-ready', t });
       return ev;
     }

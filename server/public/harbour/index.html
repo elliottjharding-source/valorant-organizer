@@ -80,7 +80,7 @@ th{color:var(--mute);font-weight:600;font-size:13px}
     </div>
     <div class="row" style="margin-top:10px">
       <label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);flex:0 1 auto;padding-right:14px"><input type="checkbox" id="wal" style="width:22px;height:22px">Multi-kill alerts on stream</label>
-      <label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);flex:0 1 auto;padding-right:14px"><input type="checkbox" id="wrp" style="width:22px;height:22px">Play auto-clips on stream</label>
+      <label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);flex:0 1 auto;padding-right:14px"><input type="checkbox" id="wrp" style="width:22px;height:22px">Replay the round's clips on stream when the round ends</label><button class="b" id="wplay" style="flex:0 0 auto">Round over — replay now</button>
     </div>
     <div class="row" style="margin-top:10px"><button class="b p" id="wgo">Start watching</button></div>
     <div class="row" style="margin-top:10px;align-items:center">
@@ -263,6 +263,7 @@ $('#oap').onchange=e=>post({obs:{autoPlay:e.target.checked}});
 $('#wmin').onchange=e=>post({watch:{minKills:+e.target.value}});
 $('#wal').onchange=e=>post({watch:{alerts:e.target.checked}});
 $('#wrp').onchange=e=>post({watch:{showReplay:e.target.checked}});
+$('#wplay').onclick=()=>run(HD.watch.playRound);
 $('#wgo').onclick=()=>run(async()=>HD.watch.running()?HD.watch.stop():HD.watch.start());
 const run=async f=>{try{const m=await f();if(m)toast(m)}catch(e){toast(e.message)}};
 $('#oc').onclick=()=>{HD.obs.connect();toast('Connecting to OBS…')};

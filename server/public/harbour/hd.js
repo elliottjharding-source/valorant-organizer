@@ -14,7 +14,7 @@
     clips: [],
     obs: { url: 'ws://127.0.0.1:4455', password: '', replayScene: 'Replay', mediaSource: 'Replay Media', autoPlay: true },
     replay: { id: 0, playing: false, kind: 'Instant replay' },
-    watch: { source: '', minKills: 2, alerts: true, showReplay: false, bufferSec: 30 },
+    watch: { source: '', minKills: 2, alerts: true, showReplay: true, bufferSec: 30 },
     layout: { screen: 'game', score: true, cam: true, goal: false, ticker: false, lower: true, camX: 1452, camY: 300, camW: 452, camH: 290, scoreY: 400 },
     live: { obs: { ok: false, msg: 'Not connected' }, scenes: [], scene: '', inputs: [], watch: { running: false, fps: 0, score: 0, ready: {}, log: [] } },
   };
@@ -229,6 +229,7 @@
   }
   async function back() {
     clearTimeout(backTimer); pendingKind = null;
+    if (W.ended) { const f = W.ended; W.ended = null; setTimeout(f, 300); }
     set({ replay: { playing: false } });
     if (prevScene) await obs.call('SetCurrentProgramScene', { sceneName: prevScene }).catch(() => {});
   }
@@ -245,7 +246,15 @@
       // an earlier auto-clip whose kills are all inside this replay is redundant
       const older = state.clips.map(c => c.auto && !c.used && c.walls && c.walls.length && c.walls.every(k => now - k < win) && c.walls.every(k => walls.includes(k)) ? { ...c, used: true, note: (c.note ? c.note + ' · ' : '') + 'inside a later clip' } : c);
       set({ clips: [{ id: Date.now(), t, at: Date.now(), map: state.session.map || '', note: kind && kind !== 'Instant replay' && !auto ? kind : '', tag: kills.length ? kills.length + 'K' : 'Highlight', stars: Math.min(5, Math.max(2, kills.length + 1)), used: false, file: lastReplay, kills, utils, auto, walls }, ...older] });
-      if (auto ? state.watch.showReplay : state.obs.autoPlay) { pendingKind = kind; playReplay(lastReplay).catch(e => { wlog('Replay failed: ' + e.message); set({ live: { watch: { log: W.log } } }); }); }
+      if (auto) {
+        pendingKind = null;
+        if (state.watch.showReplay) { // hold it: the round's clips play together once the round is over
+          W.queue = W.queue.filter(q => !q.walls.every(k => walls.includes(k))); // a longer clip already covers it
+          W.queue.push({ file: lastReplay, kind, walls });
+          wlog('Clip held for after the round (' + W.queue.length + ')');
+          clearTimeout(W.fall); W.fall = setTimeout(playRound, 100000); // fallback if the round end isn't spotted
+        }
+      } else if (state.obs.autoPlay) { pendingKind = kind; playReplay(lastReplay).catch(e => wlog('Replay failed: ' + e.message)); }
       else pendingKind = null;
     }
     if (type === 'MediaInputPlaybackEnded' && d.inputName === state.obs.mediaSource && state.replay.playing) back();
@@ -254,7 +263,20 @@
   }
 
   // ---- auto-clipper: reads the game HUD from OBS screenshots ----
-  const W = { running: false, kills: [], utils: [], timer: null, tracker: null, log: [] };
+  const W = { running: false, kills: [], utils: [], timer: null, tracker: null, log: [], queue: [], fall: null, playing: false, ended: null };
+  async function playRound() {
+    clearTimeout(W.fall);
+    if (W.playing || !W.queue.length) return W.queue.length ? 'Already replaying' : 'No clips held this round';
+    W.playing = true;
+    const q = W.queue.splice(0);
+    wlog('Round over — replaying ' + q.length + ' clip' + (q.length > 1 ? 's' : ''));
+    for (const c of q) {
+      try { pendingKind = c.kind; await playReplay(c.file); await new Promise(r => { W.ended = r; setTimeout(r, 65000); }); }
+      catch (e) { wlog('Replay failed: ' + e.message); }
+    }
+    W.playing = false; W.ended = null;
+    return 'Replayed ' + q.length;
+  }
   const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
   if (canvas) { canvas.width = 640; canvas.height = 360; }
   const ctx = canvas && canvas.getContext('2d', { willReadFrequently: true });
@@ -284,7 +306,7 @@
       if (e.n >= (ws.minKills || 2)) W.timer = setTimeout(() => saveReplay('auto:' + e.name).catch(err => wlog('Replay not saved: ' + err.message)), 3500);
     } else if (e.type === 'util') { W.utils.push({ t: e.wall, name: e.name }); W.utils = W.utils.filter(u => e.wall - u.t < 120); wlog(e.name); }
     else if (e.type === 'ult-ready') wlog('Ult ready');
-    else if (e.type === 'round') wlog('New round');
+    else if (e.type === 'round') { wlog('New round'); if (W.queue.length) setTimeout(playRound, 1500); }
   }
   async function watchLoop() {
     let frames = 0, fpsT = performance.now(), lastPub = 0;
@@ -327,7 +349,7 @@
       scene: name => obs.call('SetCurrentProgramScene', { sceneName: name }).then(() => ''),
       addOverlay, fixOverlays,
     },
-    watch: { start: watchStart, stop: watchStop, running: () => W.running },
+    watch: { start: watchStart, stop: watchStop, running: () => W.running, playRound, held: () => W.queue.length },
     room: () => ROOM, synced: () => remoteOk,
   };
 })();
