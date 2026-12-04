@@ -1,10 +1,17 @@
 #!/bin/bash
 # Installs the Harbour Edit script into DaVinci Resolve (website and Mac App Store versions). No admin password needed.
 U="https://valorant-tournaments.onrender.com/harbour/resolve/harbour-edit.lua"
-n=0
-for d in "$HOME/Library/Application Support/Blackmagic Design/DaVinci Resolve" \
-         "$HOME"/Library/Containers/com.blackmagic-design.DaVinci*/Data/Library/Application\ Support/Blackmagic\ Design/DaVinci\ Resolve; do
-  case "$d" in *\**) continue;; esac
-  mkdir -p "$d/Fusion/Scripts/Utility" && curl -fsSL -o "$d/Fusion/Scripts/Utility/harbour-edit.lua" "$U" && n=$((n+1))
+TMP="$(mktemp)"; curl -fsSL -o "$TMP" "$U" || { echo "Download failed - check your internet connection."; exit 1; }
+bases=("$HOME/Library/Application Support/Blackmagic Design/DaVinci Resolve")
+# Mac App Store builds are sandboxed and read scripts from their own container
+for c in "$HOME"/Library/Containers/*; do
+  case "$(basename "$c" | tr 'A-Z' 'a-z')" in *blackmagic*|*davinci*|*resolve*) bases+=("$c/Data/Library/Application Support/Blackmagic Design/DaVinci Resolve");; esac
 done
-if [ "$n" -gt 0 ]; then echo "Installed. Restart DaVinci Resolve, then: Workspace > Scripts > Utility > harbour-edit"; else echo "Install failed - check your internet connection."; fi
+echo "Resolve apps found:"; ls -d /Applications/DaVinci* /Applications/*/DaVinci*.app 2>/dev/null | sed 's/^/  /' || echo "  (none in /Applications)"
+for b in "${bases[@]}"; do
+  for cat in Utility Edit; do
+    d="$b/Fusion/Scripts/$cat"; mkdir -p "$d" && cp "$TMP" "$d/harbour-edit.lua" && echo "Installed: $d"
+  done
+done
+rm -f "$TMP"
+echo; echo "Now QUIT Resolve fully (Cmd+Q) and open it again, then: Workspace > Scripts > harbour-edit"
