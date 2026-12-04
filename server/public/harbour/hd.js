@@ -95,7 +95,7 @@
         const id = { rpcVersion: 1, eventSubscriptions: 4 | 64 | 256 };
         if (d.authentication) id.authentication = await b64sha(await b64sha((password || '') + d.authentication.salt) + d.authentication.challenge);
         ws.send(JSON.stringify({ op: 1, d: id }));
-      } else if (op === 2) { obs.ready = true; status(true, 'OBS connected'); refreshScenes(); }
+      } else if (op === 2) { obs.ready = true; status(true, 'OBS connected'); refreshScenes(); fixOverlays().catch(() => {}); }
       else if (op === 5) onEvent(d.eventType, d.eventData || {});
       else if (op === 9) { const p = obs.pending.get(d.requestId); if (!p) return; obs.pending.delete(d.requestId); p.ok(d.results || []); }
       else if (op === 7) { const p = obs.pending.get(d.requestId); if (!p) return; obs.pending.delete(d.requestId); d.requestStatus.result ? p.ok(d.responseData || {}) : p.bad(new Error(d.requestStatus.comment || 'OBS error ' + d.requestStatus.code)); }
@@ -132,6 +132,50 @@
   async function refreshScenes() {
     try { const r = await obs.call('GetInputList'); set({ live: { inputs: r.inputs.filter(i => /capture|game|window|display|screen|av_capture|syphon/i.test(i.inputKind || '')).map(i => i.inputName) } }); } catch {}
     try { const r = await obs.call('GetSceneList'); set({ live: { scenes: r.scenes.map(x => x.sceneName).reverse(), scene: r.currentProgramSceneName || '' } }); } catch {}
+  }
+
+  // ---- put the overlay into OBS / fix overlay links that miss the room key ----
+  const OVL = 'Harbour Overlay';
+  const ovlUrl = () => new URL('overlays/all.html?k=' + ROOM, location.href.split('#')[0].split('?')[0]).href;
+  async function fixOverlays() {
+    if (!ROOM || !isPanel) return 0;
+    const r = await obs.call('GetInputList', { inputKind: 'browser_source' });
+    let n = 0;
+    for (const i of r.inputs || []) {
+      const u = ((await obs.call('GetInputSettings', { inputName: i.inputName })).inputSettings || {}).url || '';
+      let x; try { x = new URL(u); } catch { continue; }
+      const local = /^(localhost|127\.0\.0\.1)$/.test(x.hostname) && /^\/overlays\//.test(x.pathname); // old local version
+      if (!/\/harbour\/overlays\//.test(x.pathname) && !local) continue;
+      const nx = new URL((local ? '/harbour' : '') + x.pathname + x.search, location.origin);
+      nx.searchParams.set('k', ROOM);
+      if (nx.href !== u) {
+        await obs.call('SetInputSettings', { inputName: i.inputName, inputSettings: { url: nx.href } });
+        obs.call('PressInputPropertiesButton', { inputName: i.inputName, propertyName: 'refreshnocache' }).catch(() => {});
+        n++;
+      }
+    }
+    return n;
+  }
+  async function addOverlay() {
+    if (!ROOM) throw new Error('No room key yet — reload the panel');
+    const fixed = await fixOverlays();
+    const cur = await obs.call('GetCurrentProgramScene'), sceneName = cur.sceneName || cur.currentProgramSceneName;
+    const v = await obs.call('GetVideoSettings').catch(() => ({ baseWidth: 1920, baseHeight: 1080 }));
+    const have = ((await obs.call('GetInputList', { inputKind: 'browser_source' })).inputs || []).some(i => i.inputName === OVL);
+    const url = ovlUrl(); let id;
+    if (have) {
+      await obs.call('SetInputSettings', { inputName: OVL, inputSettings: { url, width: 1920, height: 1080, shutdown: false } });
+      try { id = (await obs.call('GetSceneItemId', { sceneName, sourceName: OVL })).sceneItemId; }
+      catch { id = (await obs.call('CreateSceneItem', { sceneName, sourceName: OVL })).sceneItemId; }
+      obs.call('PressInputPropertiesButton', { inputName: OVL, propertyName: 'refreshnocache' }).catch(() => {});
+    } else {
+      id = (await obs.call('CreateInput', { sceneName, inputName: OVL, inputKind: 'browser_source', inputSettings: { url, width: 1920, height: 1080, shutdown: false, restart_when_active: false } })).sceneItemId;
+    }
+    await obs.call('SetSceneItemTransform', { sceneName, sceneItemId: id, sceneItemTransform: { positionX: 0, positionY: 0, rotation: 0, scaleX: (v.baseWidth || 1920) / 1920, scaleY: (v.baseHeight || 1080) / 1080, boundsType: 'OBS_BOUNDS_NONE', cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }).catch(() => {});
+    const items = ((await obs.call('GetSceneItemList', { sceneName }).catch(() => ({}))).sceneItems || []);
+    if (items.length) await obs.call('SetSceneItemIndex', { sceneName, sceneItemId: id, sceneItemIndex: items.length - 1 }).catch(() => {});
+    await obs.call('SetSceneItemEnabled', { sceneName, sceneItemId: id, sceneItemEnabled: true }).catch(() => {});
+    return 'Overlay is on top in "' + sceneName + '"' + (fixed ? ' · fixed ' + fixed + ' old overlay link' + (fixed > 1 ? 's' : '') : '');
   }
 
   let lastReplay = null, prevScene = null, backTimer = null, pendingKind = null;
@@ -250,6 +294,7 @@
       again: () => lastReplay ? playReplay(lastReplay).then(() => 'Replaying') : Promise.reject(new Error('No replay saved yet')),
       back: () => back().then(() => 'Back to game'),
       scene: name => obs.call('SetCurrentProgramScene', { sceneName: name }).then(() => ''),
+      addOverlay, fixOverlays,
     },
     watch: { start: watchStart, stop: watchStop, running: () => W.running },
     room: () => ROOM, synced: () => remoteOk,

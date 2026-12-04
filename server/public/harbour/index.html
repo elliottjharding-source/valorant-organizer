@@ -149,7 +149,7 @@ th{color:var(--mute);font-weight:600;font-size:13px}
     <label for="opw">Password</label><input id="opw" type="password" autocomplete="off">
     <div class="row"><div><label for="ors">Replay scene name</label><input id="ors"></div><div><label for="oms">Media source name</label><input id="oms"></div></div>
     <label style="display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--ink)"><input type="checkbox" id="oap" style="width:22px;height:22px"> Auto-play every saved replay</label>
-    <div class="row" style="margin-top:10px"><button class="b p" id="oc">Connect</button></div>
+    <div class="row" style="margin-top:10px"><button class="b p" id="oc">Connect</button><button class="b" id="oadd">Put overlay in OBS</button></div>
     <p id="obsWhy2" style="margin:10px 0 0"></p>
   </div>
   <div class="card">
@@ -214,6 +214,7 @@ th{color:var(--mute);font-weight:600;font-size:13px}
 <section class="tab" data-tab="Overlays">
   <div class="card wide">
     <h2>OBS browser sources</h2>
+    <p><button class="b p" id="oadd2">Put overlay in OBS</button> <span class="mute">Adds the All-in-one overlay on top of your current OBS scene, full screen. Needs OBS connected. Old overlay links are fixed automatically when OBS connects.</span></p>
     <p><b>Your overlay links contain a private key</b> — don't show them on stream. To control from another device (phone, laptop) open: <span class="url" id="panelLink"></span> <button class="b" id="copyPanel" style="min-height:32px">Copy</button></p>
     <p><b>Easiest:</b> add only the <b>All-in-one</b> URL as a Browser source (1920×1080) on top of your game capture, and copy that source into your Replay scene (right-click → Copy, then Paste (Reference)). Switch screens from Live → On screen now.</p>
     <p><b>Step 1 — the panel:</b> this page, in Chrome. Keep the tab open while streaming; changes reach the overlays instantly.</p>
@@ -265,6 +266,7 @@ $('#wrp').onchange=e=>post({watch:{showReplay:e.target.checked}});
 $('#wgo').onclick=()=>run(async()=>HD.watch.running()?HD.watch.stop():HD.watch.start());
 const run=async f=>{try{const m=await f();if(m)toast(m)}catch(e){toast(e.message)}};
 $('#oc').onclick=()=>{HD.obs.connect();toast('Connecting to OBS…')};
+const addOvl=()=>HD.obs.addOverlay().then(m=>toast(m)).catch(e=>toast(e.message));$('#oadd').onclick=addOvl;$('#oadd2').onclick=addOvl;
 const RK=['Instant replay','Wall play','Clutch','Ace','Reckoning'];
 $('#rk').innerHTML=RK.map((k,i)=>`<button class="b${i?'':' a'}" data-rk="${i}">${i?k:'Replay (R)'}</button>`).join('');
 $('#rk').onclick=e=>{const k=RK[e.target.dataset.rk];if(k)run(()=>HD.obs.replay(k))};

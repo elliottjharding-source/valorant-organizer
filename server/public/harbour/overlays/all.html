@@ -16,6 +16,8 @@ iframe{position:absolute;border:0;background:transparent;transition:opacity .5s}
 <!-- always on top -->
 <iframe data-src="replay.html" style="left:0;top:0;width:1920px;height:1080px"></iframe>
 <iframe data-src="alert.html" style="left:0;top:0;width:1920px;height:1080px"></iframe>
+<div id="nokey" style="display:none;position:absolute;left:20px;top:20px;padding:14px 18px;background:#3a1d14;color:#fff;font:600 22px system-ui;border-left:4px solid #ff6b4a">Harbour overlay: this link has no key. Open the panel → Overlays → Put overlay in OBS.</div>
+<script>if(!/[?&]k=[A-Za-z0-9_-]{16,}/.test(location.search))document.getElementById('nokey').style.display='block'</script>
 <script src="../hd.js"></script>
 <script>
 {
