@@ -14,8 +14,9 @@
     clips: [],
     obs: { url: 'ws://127.0.0.1:4455', password: '', replayScene: 'Replay', mediaSource: 'Replay Media', autoPlay: true },
     replay: { id: 0, playing: false, kind: 'Instant replay' },
+    watch: { source: '', minKills: 2, alerts: true, showReplay: false, bufferSec: 30 },
     layout: { screen: 'game', score: true, cam: true, goal: false, ticker: false, lower: true, camX: 1452, camY: 300, camW: 452, camH: 290, scoreY: 400 },
-    live: { obs: { ok: false, msg: 'Not connected' }, scenes: [], scene: '' },
+    live: { obs: { ok: false, msg: 'Not connected' }, scenes: [], scene: '', inputs: [], watch: { running: false, fps: 0, score: 0, ready: {}, log: [] } },
   };
   const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
   function merge(a, b) { for (const k of Object.keys(b || {})) { if (isObj(b[k]) && isObj(a[k])) merge(a[k], b[k]); else a[k] = b[k]; } return a; }
@@ -74,6 +75,7 @@
     });
   };
   async function refreshScenes() {
+    try { const r = await obs.call('GetInputList'); set({ live: { inputs: r.inputs.filter(i => /capture|game|window|display|screen|av_capture|syphon/i.test(i.inputKind || '')).map(i => i.inputName) } }); } catch {}
     try { const r = await obs.call('GetSceneList'); set({ live: { scenes: r.scenes.map(x => x.sceneName).reverse(), scene: r.currentProgramSceneName || '' } }); } catch {}
   }
 
@@ -104,13 +106,80 @@
     if (type === 'ReplayBufferSaved') {
       lastReplay = d.savedReplayPath;
       const t = state.session.startedAt ? Date.now() - state.session.startedAt : 0;
-      set({ clips: [{ id: Date.now(), t, at: Date.now(), map: state.session.map || '', note: pendingKind && pendingKind !== 'Instant replay' ? pendingKind : '', tag: 'Highlight', stars: 3, used: false, file: lastReplay }, ...state.clips] });
-      if (state.obs.autoPlay) playReplay(lastReplay).catch(e => console.log('Replay failed:', e.message));
+      const now = Date.now() / 1000, win = state.watch.bufferSec || 30;
+      const kills = W.kills.filter(k => now - k < win).map(k => +(k - now).toFixed(2)); // seconds before the end of the file
+      const utils = W.utils.filter(u => now - u.t < win).map(u => ({ b: +(u.t - now).toFixed(2), name: u.name }));
+      const auto = pendingKind && pendingKind.startsWith('auto:');
+      const kind = auto ? pendingKind.slice(5) : pendingKind;
+      const walls = W.kills.filter(k => now - k < win);
+      // an earlier auto-clip whose kills are all inside this replay is redundant
+      const older = state.clips.map(c => c.auto && !c.used && c.walls && c.walls.length && c.walls.every(k => now - k < win) && c.walls.every(k => walls.includes(k)) ? { ...c, used: true, note: (c.note ? c.note + ' · ' : '') + 'inside a later clip' } : c);
+      set({ clips: [{ id: Date.now(), t, at: Date.now(), map: state.session.map || '', note: kind && kind !== 'Instant replay' && !auto ? kind : '', tag: kills.length ? kills.length + 'K' : 'Highlight', stars: Math.min(5, Math.max(2, kills.length + 1)), used: false, file: lastReplay, kills, utils, auto, walls }, ...older] });
+      if (auto ? state.watch.showReplay : state.obs.autoPlay) { pendingKind = kind; playReplay(lastReplay).catch(e => console.log('Replay failed:', e.message)); }
+      else pendingKind = null;
     }
     if (type === 'MediaInputPlaybackEnded' && d.inputName === state.obs.mediaSource && state.replay.playing) back();
     if (type === 'CurrentProgramSceneChanged') set({ live: { scene: d.sceneName } });
     if (/^Scene(ListChanged|NameChanged|Created|Removed)$/.test(type)) refreshScenes();
   }
+
+  // ---- auto-clipper: reads the game HUD from OBS screenshots ----
+  const W = { running: false, kills: [], utils: [], timer: null, tracker: null, log: [] };
+  const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  if (canvas) { canvas.width = 640; canvas.height = 360; }
+  const ctx = canvas && canvas.getContext('2d', { willReadFrequently: true });
+  function wlog(msg) { W.log = [new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '  ' + msg, ...W.log].slice(0, 30); }
+  async function grab(name) {
+    const r = await obs.call('GetSourceScreenshot', { sourceName: name, imageFormat: 'jpg', imageWidth: 640, imageHeight: 360, imageCompressionQuality: 55 });
+    const b64 = r.imageData.slice(r.imageData.indexOf(',') + 1), bin = atob(b64), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const blob = new Blob([u8], { type: 'image/jpeg' });
+    const bmp = await createImageBitmap(blob);
+    ctx.drawImage(bmp, 0, 0, 640, 360); bmp.close && bmp.close();
+    return ctx.getImageData(0, 0, 640, 360).data;
+  }
+  function onHud(e) {
+    const ws = state.watch;
+    if (e.type === 'kill') {
+      W.kills.push(e.wall); W.kills = W.kills.filter(k => e.wall - k < 120);
+      wlog(e.name + (e.n > 1 ? ' (' + e.n + ')' : ''));
+      if (ws.alerts && e.n >= 2) set({ alert: { id: Date.now(), kind: state.brand.name, text: e.name.toUpperCase() } });
+      clearTimeout(W.timer);
+      if (e.n >= (ws.minKills || 2)) W.timer = setTimeout(() => saveReplay('auto:' + e.name).catch(err => wlog('Replay not saved: ' + err.message)), 3500);
+    } else if (e.type === 'util') { W.utils.push({ t: e.wall, name: e.name }); W.utils = W.utils.filter(u => e.wall - u.t < 120); wlog(e.name); }
+    else if (e.type === 'ult-ready') wlog('Ult ready');
+    else if (e.type === 'round') wlog('New round');
+  }
+  async function watchLoop() {
+    let frames = 0, fpsT = performance.now(), lastPub = 0;
+    while (W.running) {
+      const t0 = performance.now();
+      try {
+        const d = await grab(state.watch.source);
+        const wall = Date.now() / 1000;
+        for (const e of W.tracker.push(wall, d)) { e.wall = e.t; onHud(e); }
+        frames++;
+      } catch (e) { wlog('Capture error: ' + e.message); await new Promise(r => setTimeout(r, 2000)); }
+      const now = performance.now();
+      if (now - lastPub > 500) {
+        const fps = frames / ((now - fpsT) / 1000); frames = 0; fpsT = now; lastPub = now;
+        const lv = W.tracker.levels || {}, rd = {}; for (const k in lv) rd[k] = lv[k] > 0.3;
+        set({ live: { watch: { running: true, fps: +fps.toFixed(1), score: +W.tracker.score.toFixed(2), ready: rd, log: W.log } } });
+      }
+      await new Promise(r => setTimeout(r, Math.max(0, 100 - (performance.now() - t0))));
+    }
+    set({ live: { watch: { running: false, fps: 0, log: W.log } } });
+  }
+  function watchStart() {
+    if (W.running) return 'Already watching';
+    if (!obs.ready) throw new Error('Connect OBS first (Scenes → OBS connection)');
+    if (!state.watch.source) throw new Error('Pick your game capture source first');
+    if (!window.HDDetect) throw new Error('Detector not loaded');
+    W.tracker = new HDDetect.Tracker(); W.running = true; wlog('Watching ' + state.watch.source); watchLoop();
+    obs.call('GetReplayBufferStatus').then(r => { if (!r.outputActive) obs.call('StartReplayBuffer').then(() => wlog('Started replay buffer')).catch(() => {}); }).catch(() => {});
+    return 'Auto-clipper on';
+  }
+  function watchStop() { W.running = false; clearTimeout(W.timer); return 'Auto-clipper off'; }
 
   window.HD = {
     get: () => state, set, on: f => { subs.push(f); f(state); },
@@ -122,5 +191,6 @@
       back: () => back().then(() => 'Back to game'),
       scene: name => obs.call('SetCurrentProgramScene', { sceneName: name }).then(() => ''),
     },
+    watch: { start: watchStart, stop: watchStop, running: () => W.running },
   };
 })();

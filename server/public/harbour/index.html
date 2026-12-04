@@ -69,6 +69,25 @@ th{color:var(--mute);font-weight:600;font-size:13px}
       <p class="mute">Match these to your webcam source in OBS (right-click it → Transform → Edit Transform shows its position and size).</p>
     </details>
   </div>
+  <div class="card wide">
+    <h2>Auto-clipper <span class="mute" id="wSt">· off</span></h2>
+    <p class="mute">Reads your game through OBS ~10×/sec. Spots kills (the kill banner) and utility (ability bars), pops multi-kill alerts, saves the replay after a play, and logs kill + util times so the Resolve script cuts right on them.</p>
+    <div class="row">
+      <div><label for="wsrc">Game capture source</label><select id="wsrc"></select></div>
+      <div><label for="wmin">Auto-save replay from</label><select id="wmin"><option value="1">1 kill</option><option value="2">2 kills</option><option value="3">3 kills</option><option value="4">4 kills</option><option value="5">Aces only</option><option value="99">Never</option></select></div>
+      <div><label for="wbuf">Replay buffer length (sec)</label><input id="wbuf" type="number" min="5" max="300"></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);flex:0 1 auto;padding-right:14px"><input type="checkbox" id="wal" style="width:22px;height:22px">Multi-kill alerts on stream</label>
+      <label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);flex:0 1 auto;padding-right:14px"><input type="checkbox" id="wrp" style="width:22px;height:22px">Play auto-clips on stream</label>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="b p" id="wgo">Start watching</button></div>
+    <div class="row" style="margin-top:10px;align-items:center">
+      <span class="mute" style="flex:0 1 auto">Kill banner</span><div style="flex:1 1 160px;height:10px;background:#041315;border-radius:5px;overflow:hidden"><div id="wbar" style="height:100%;width:0;background:var(--accent)"></div></div>
+      <span id="wabl" style="flex:0 1 auto"></span>
+    </div>
+    <ul class="list mute" id="wlog" style="max-height:150px;overflow:auto;font-family:ui-monospace,monospace;font-size:13px"></ul>
+  </div>
   <div class="card">
     <h2>Ranked session</h2>
     <div class="stat"><div><div class="big" id="wl">0–0–0</div><div class="mute">W–L–D</div></div>
@@ -210,6 +229,7 @@ th{color:var(--mute);font-weight:600;font-size:13px}
 </main>
 <div class="toast" id="toast"></div>
 
+<script src="detect.js"></script>
 <script src="hd.js"></script>
 <script>
 {
@@ -229,13 +249,17 @@ let start='Live';try{start=localStorage.hdTab||'Live'}catch{}show(start);
 
 // bind simple fields: id -> path
 const F={rank:'session.rank',rr:'session.rr',lt1:'lower.title',lt2:'lower.sub',gl:'goal.label',gc:'goal.current',gt:'goal.target',
-  st:'scene.title',ss:'scene.sub',tsp:'ticker.speed',bn:'brand.name',btg:'brand.tagline',bso:'brand.socials',bw:'brand.water',ba:'brand.accent',ou:'obs.url',opw:'obs.password',ors:'obs.replayScene',oms:'obs.mediaSource',mapSel:'session.map',cx:'layout.camX',cy:'layout.camY',cw:'layout.camW',ch:'layout.camH',sy:'layout.scoreY'};
+  st:'scene.title',ss:'scene.sub',tsp:'ticker.speed',bn:'brand.name',btg:'brand.tagline',bso:'brand.socials',bw:'brand.water',ba:'brand.accent',ou:'obs.url',opw:'obs.password',ors:'obs.replayScene',oms:'obs.mediaSource',mapSel:'session.map',wsrc:'watch.source',wbuf:'watch.bufferSec',cx:'layout.camX',cy:'layout.camY',cw:'layout.camW',ch:'layout.camH',sy:'layout.scoreY'};
 const get=(o,p)=>p.split('.').reduce((a,k)=>a?.[k],o);
 const patch=(p,v)=>{const [a,b]=p.split('.');return{[a]:{[b]:v}}};
 for(const [id,p] of Object.entries(F)){const el=$('#'+id);el.addEventListener('input',()=>{const v=el.type==='number'?Number(el.value):el.value;post(patch(p,v))})}
 $('#tk').addEventListener('input',e=>post({ticker:{items:e.target.value.split('\n').map(s=>s.trim()).filter(Boolean)}}));
 $('#showRank').onchange=e=>post({session:{showRank:e.target.checked}});
 $('#oap').onchange=e=>post({obs:{autoPlay:e.target.checked}});
+$('#wmin').onchange=e=>post({watch:{minKills:+e.target.value}});
+$('#wal').onchange=e=>post({watch:{alerts:e.target.checked}});
+$('#wrp').onchange=e=>post({watch:{showReplay:e.target.checked}});
+$('#wgo').onclick=()=>run(async()=>HD.watch.running()?HD.watch.stop():HD.watch.start());
 const run=async f=>{try{const m=await f();if(m)toast(m)}catch(e){toast(e.message)}};
 $('#oc').onclick=()=>{HD.obs.connect();toast('Connecting to OBS…')};
 const RK=['Instant replay','Wall play','Clutch','Ace','Reckoning'];
@@ -248,6 +272,14 @@ function render(){
   for(const [id,p] of Object.entries(F)){const el=$('#'+id);if(document.activeElement!==el)el.value=get(S,p)}
   if(document.activeElement!==$('#tk'))$('#tk').value=S.ticker.items.join('\n');
   $('#showRank').checked=S.session.showRank;
+  {const w=S.watch,lw=(S.live&&S.live.watch)||{};const sel=$('#wsrc'),opts=(S.live.inputs||[]).slice();if(w.source&&!opts.includes(w.source))opts.unshift(w.source);
+   const html='<option value="">— pick —</option>'+opts.map(n=>`<option>${esc(n)}</option>`).join('');if(sel.dataset.h!==html){sel.innerHTML=html;sel.dataset.h=html}
+   if(document.activeElement!==sel)sel.value=w.source||'';$('#wmin').value=String(w.minKills);$('#wal').checked=w.alerts;$('#wrp').checked=w.showReplay;
+   $('#wgo').textContent=lw.running?'Stop watching':'Start watching';$('#wgo').className='b '+(lw.running?'a':'p');
+   $('#wSt').textContent=lw.running?`· watching at ${lw.fps} fps`:'· off';$('#wSt').style.color=lw.running?'var(--ok)':'';
+   $('#wbar').style.width=Math.min(100,(lw.score||0)/0.5*100)+'%';
+   $('#wabl').innerHTML=['Q','C','E','X'].map(k=>`<span class="pill" style="${lw.ready&&lw.ready[k]?'background:var(--water);color:#032':''}">${k}</span>`).join('');
+   $('#wlog').innerHTML=(lw.log||[]).map(l=>`<li>${esc(l)}</li>`).join('')||'<li>Events show here while watching.</li>';}
   const L2=S.layout,on=L2.screen==='scene'?({'Be right back':'brb','Thanks for watching':'ending'}[S.scene.title]||'starting'):L2.screen;
   $$('[data-scr]').forEach(b=>b.classList.toggle('p',b.dataset.scr===on));
   $$('[data-lay]').forEach(c=>c.checked=!!L2[c.dataset.lay]);$('#oap').checked=S.obs.autoPlay;
@@ -331,8 +363,9 @@ $('#clips').addEventListener('change',e=>{const tr=e.target.closest('tr'),k=e.ta
   const v=k==='used'?e.target.checked:k==='stars'?+e.target.value:e.target.value;
   saveClips(S.clips.map(c=>c.id==tr.dataset.id?{...c,[k]:v}:c))});
 $('#clips').addEventListener('click',e=>{if(e.target.dataset.del===undefined)return;const id=e.target.closest('tr').dataset.id;saveClips(S.clips.filter(c=>c.id!=id))});
+const rline=c=>[c.file.split(/[\\/]/).pop(),c.stars,c.tag,c.map||'',(c.note||'').replace(/[|\n\]@;]/g,' '),(c.kills||[]).join(','),(c.utils||[]).map(u=>u.name+'@'+u.b).join(';')].join('|');
 $('#copyResolve').onclick=()=>{const c=S.clips.filter(c=>c.file&&!c.used);if(!c.length)return toast('No unused replays with files yet');
-  copy(c.slice().reverse().map(c=>[c.file.split(/[\\/]/).pop(),c.stars,c.tag,c.map||'',(c.note||'').replace(/[|\n]/g,' ')].join('|')).join('\n'))};
+  copy(c.slice().reverse().map(rline).join('\n'))};
 $('#copyClips').onclick=()=>copy(S.clips.map(c=>`${fmt(c.t)}  ${c.map||'-'}  [${c.tag}] ${'★'.repeat(c.stars)}  ${c.note}${c.file?'  '+c.file:''}${c.used?'  (used)':''}`).join('\n'));
 
 // ideas
@@ -368,7 +401,7 @@ $('#selfUrl').textContent=location.href.split('#')[0];
 const INST=`curl -fsSL ${new URL('resolve/install.sh',location.href).href} | bash`;
 $('#inst').textContent=INST;
 $('#copyConsole').onclick=async()=>{let t;try{t=await(await fetch('resolve/console.lua',{cache:'no-cache'})).text()}catch{return toast('Could not load the script')}
-  const c=S.clips.filter(c=>c.file&&!c.used).slice().reverse().map(c=>[c.file.split(/[\\/]/).pop(),c.stars,c.tag,c.map||'',(c.note||'').replace(/[|\n\]]/g,' ')].join('|')).join('\n');
+  const c=S.clips.filter(c=>c.file&&!c.used).slice().reverse().map(rline).join('\n');
   t=t.replace(/local SECONDS\s*=\s*\d+/,'local SECONDS  = '+Math.max(3,+$('#rsec').value||12))
      .replace(/local VERTICAL = \w+/,'local VERTICAL = '+$('#rvert').checked)
      .replace(/local RENDER\s*=\s*\w+/,'local RENDER   = '+$('#rrend').checked)
