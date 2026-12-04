@@ -23,7 +23,8 @@
   const clone = o => JSON.parse(JSON.stringify(o));
 
   let raw = null, state = clone(DEFAULT);
-  function read() { try { const r = localStorage.getItem(KEY); if (r && r !== raw) { raw = r; state = merge(clone(DEFAULT), JSON.parse(r)); return true; } } catch {} return false; }
+  let bridged = false;
+  function read() { if (bridged) return false; try { const r = localStorage.getItem(KEY); if (r && r !== raw) { raw = r; state = merge(clone(DEFAULT), JSON.parse(r)); return true; } } catch {} return false; }
   read();
 
   const subs = [];
@@ -32,11 +33,50 @@
   addEventListener('storage', e => { if (e.key === KEY && read()) emit(); });
   setInterval(() => { if (read()) emit(); }, 700); // fallback if the other two don't cross processes
 
+  // ---- room sync through the website (panel in any browser -> overlays in OBS) ----
+  const qs = new URLSearchParams(location.search), hk = /[#&]k=([A-Za-z0-9_-]{16,64})/.exec(location.hash);
+  const isPanel = /\/harbour\/(index\.html)?$/.test(location.pathname);
+  let ROOM = qs.get('k') || (hk && hk[1]) || null;
+  try { if (ROOM && isPanel) localStorage.setItem('harbour-key', ROOM); if (!ROOM) ROOM = localStorage.getItem('harbour-key'); } catch {}
+  if (!ROOM && isPanel) { const a = new Uint8Array(18); crypto.getRandomValues(a); ROOM = btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, ''); try { localStorage.setItem('harbour-key', ROOM); } catch {} }
+  const ME = Math.random().toString(36).slice(2);
+  const LOCAL_ONLY = ['obs', 'live'];
+  let pushT = null;
+  function push() {
+    if (!ROOM || !isPanel) return;
+    clearTimeout(pushT);
+    pushT = setTimeout(() => {
+      const out = { _by: ME }; for (const k in state) if (!LOCAL_ONLY.includes(k)) out[k] = state[k];
+      fetch('/api/harbour/' + ROOM, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) }).catch(() => {});
+    }, 120);
+  }
+  let remoteOk = false;
+  function listen() {
+    // inside the all-in-one overlay: share the parent page's connection instead of opening another
+    try { if (window.parent !== window && window.parent.HD) { bridged = true; remoteOk = true; window.parent.HD.on(st => { state = clone(st); raw = JSON.stringify(state); emit(); }); return; } } catch {}
+    if (!ROOM || typeof EventSource === 'undefined') return;
+    const es = new EventSource('/api/harbour/' + ROOM + '/events');
+    es.addEventListener('state', e => {
+      let r; try { r = JSON.parse(e.data); } catch { return; }
+      remoteOk = true;
+      if (r._by === ME) return;
+      delete r._by;
+      const keep = {}; LOCAL_ONLY.forEach(k => keep[k] = state[k]);
+      state = merge(merge(clone(DEFAULT), r), keep);
+      raw = JSON.stringify(state); try { localStorage.setItem(KEY, raw); } catch {}
+      emit();
+    });
+    es.onerror = () => { remoteOk = false; };
+  }
+  listen();
+  if (isPanel) setTimeout(() => { if (!remoteOk) push(); }, 2500); // first visit: give the room our state
+
   function set(patch) {
     merge(state, patch);
     raw = JSON.stringify(state);
     try { localStorage.setItem(KEY, raw); } catch {}
     try { bc && bc.postMessage(1); } catch {}
+    if (!(Object.keys(patch).length === 1 && patch.live)) push();
     emit();
   }
 
@@ -57,6 +97,7 @@
         ws.send(JSON.stringify({ op: 1, d: id }));
       } else if (op === 2) { obs.ready = true; status(true, 'OBS connected'); refreshScenes(); }
       else if (op === 5) onEvent(d.eventType, d.eventData || {});
+      else if (op === 9) { const p = obs.pending.get(d.requestId); if (!p) return; obs.pending.delete(d.requestId); p.ok(d.results || []); }
       else if (op === 7) { const p = obs.pending.get(d.requestId); if (!p) return; obs.pending.delete(d.requestId); d.requestStatus.result ? p.ok(d.responseData || {}) : p.bad(new Error(d.requestStatus.comment || 'OBS error ' + d.requestStatus.code)); }
     };
     ws.onclose = e => {
@@ -64,6 +105,15 @@
       status(false, e.code === 4009 ? 'Wrong OBS password' : 'OBS not connected');
       if (e.code !== 4009 && obs.ws === ws) obs.retry = setTimeout(obs.connect, 5000);
     };
+  };
+  obs.batch = requests => {
+    if (!obs.ready) return Promise.reject(new Error('OBS not connected'));
+    const requestId = 'b' + (++obs.n);
+    return new Promise((ok, bad) => {
+      obs.pending.set(requestId, { ok, bad });
+      obs.ws.send(JSON.stringify({ op: 8, d: { requestId, haltOnFailure: false, executionType: 0, requests } }));
+      setTimeout(() => obs.pending.has(requestId) && (obs.pending.delete(requestId), bad(new Error('OBS timeout'))), 8000);
+    });
   };
   obs.call = (requestType, requestData) => {
     if (!obs.ready) return Promise.reject(new Error('OBS not connected — check Scenes → OBS connection'));
@@ -130,7 +180,13 @@
   const ctx = canvas && canvas.getContext('2d', { willReadFrequently: true });
   function wlog(msg) { W.log = [new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '  ' + msg, ...W.log].slice(0, 30); }
   async function grab(name) {
-    const r = await obs.call('GetSourceScreenshot', { sourceName: name, imageFormat: 'jpg', imageWidth: 640, imageHeight: 360, imageCompressionQuality: 55 });
+    const res = await obs.batch([
+      { requestType: 'GetSourceScreenshot', requestData: { sourceName: name, imageFormat: 'jpg', imageWidth: 640, imageHeight: 360, imageCompressionQuality: 55 } },
+      { requestType: 'Sleep', requestData: { sleepMillis: 60 } },
+    ]);
+    const a = res[0] || {};
+    if (!a.requestStatus || !a.requestStatus.result) throw new Error((a.requestStatus && a.requestStatus.comment) || 'Screenshot failed — check the source name');
+    const r = a.responseData;
     const b64 = r.imageData.slice(r.imageData.indexOf(',') + 1), bin = atob(b64), u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     const blob = new Blob([u8], { type: 'image/jpeg' });
@@ -166,7 +222,6 @@
         const lv = W.tracker.levels || {}, rd = {}; for (const k in lv) rd[k] = lv[k] > 0.3;
         set({ live: { watch: { running: true, fps: +fps.toFixed(1), score: +W.tracker.score.toFixed(2), ready: rd, log: W.log } } });
       }
-      await new Promise(r => setTimeout(r, Math.max(0, 100 - (performance.now() - t0))));
     }
     set({ live: { watch: { running: false, fps: 0, log: W.log } } });
   }
@@ -192,5 +247,6 @@
       scene: name => obs.call('SetCurrentProgramScene', { sceneName: name }).then(() => ''),
     },
     watch: { start: watchStart, stop: watchStop, running: () => W.running },
+    room: () => ROOM, synced: () => remoteOk,
   };
 })();

@@ -53,7 +53,7 @@ th{color:var(--mute);font-weight:600;font-size:13px}
   </div>
 </header>
 <div id="dockHint" style="display:none;padding:12px max(3vw,14px);background:#3a1d14;border-bottom:1px solid var(--accent)">
-  <b>Open this page inside OBS so the overlays update:</b> OBS → <b>Docks → Custom Browser Docks</b> → name it “Harbour Desk”, paste <span class="url" id="selfUrl"></span> → Apply. Then use the panel from that dock.
+  <b>Keep this tab open while you stream.</b> Use Chrome. To connect OBS: OBS → Tools → WebSocket Server Settings → Enable, then paste the password in <b>Scenes → OBS connection</b> (Chrome may ask to allow access to apps on this device — click Allow).
 </div>
 <nav id="nav"></nav>
 <main>
@@ -212,13 +212,14 @@ th{color:var(--mute);font-weight:600;font-size:13px}
 <section class="tab" data-tab="Overlays">
   <div class="card wide">
     <h2>OBS browser sources</h2>
+    <p><b>Your overlay links contain a private key</b> — don't show them on stream. To control from another device (phone, laptop) open: <span class="url" id="panelLink"></span> <button class="b" id="copyPanel" style="min-height:32px">Copy</button></p>
     <p><b>Easiest:</b> add only the <b>All-in-one</b> URL as a Browser source (1920×1080) on top of your game capture, and copy that source into your Replay scene (right-click → Copy, then Paste (Reference)). Switch screens from Live → On screen now.</p>
-    <p><b>Step 1 — the panel:</b> OBS → Docks → Custom Browser Docks → paste this page's URL. Control everything from that dock; changes reach the overlays instantly.</p>
+    <p><b>Step 1 — the panel:</b> this page, in Chrome. Keep the tab open while streaming; changes reach the overlays instantly.</p>
     <p class="mute"><b>Step 2 — the overlays:</b> Sources → + → Browser → paste URL, set width/height below. Untick “Shutdown source when not visible” so alerts stay connected.</p>
     <h2 style="margin-top:16px">Instant replay setup (once)</h2>
     <ol class="list">
       <li>OBS → Settings → Output → <b>Replay Buffer</b>: enable, max time 20–30 s. Click <b>Start Replay Buffer</b> on the main window.</li>
-      <li>Tools → <b>WebSocket Server Settings</b>: enable, copy the password into Scenes → OBS connection, press Connect (do this in the OBS dock).</li>
+      <li>Tools → <b>WebSocket Server Settings</b>: enable, copy the password into Scenes → OBS connection, press Connect.</li>
       <li>Make a scene named <b>Replay</b>. Add a <b>Media Source</b> named <b>Replay Media</b> (any file for now — the desk swaps it), sized full screen.</li>
       <li>On top of it add a Browser source with the replay banner URL below (1920×1080).</li>
       <li>Press <b>R</b> on the panel (or a Replay button). Saved replays also land in the Clips tab with their file path.</li>
@@ -271,7 +272,7 @@ $('#scenes').onclick=e=>e.target.dataset.sc!==undefined&&run(()=>HD.obs.scene(S.
 function render(){
   for(const [id,p] of Object.entries(F)){const el=$('#'+id);if(document.activeElement!==el)el.value=get(S,p)}
   if(document.activeElement!==$('#tk'))$('#tk').value=S.ticker.items.join('\n');
-  $('#showRank').checked=S.session.showRank;
+  $('#showRank').checked=S.session.showRank;$('#dockHint').style.display=(S.live.obs&&S.live.obs.ok)?'none':'block';
   {const w=S.watch,lw=(S.live&&S.live.watch)||{};const sel=$('#wsrc'),opts=(S.live.inputs||[]).slice();if(w.source&&!opts.includes(w.source))opts.unshift(w.source);
    const html='<option value="">— pick —</option>'+opts.map(n=>`<option>${esc(n)}</option>`).join('');if(sel.dataset.h!==html){sel.innerHTML=html;sel.dataset.h=html}
    if(document.activeElement!==sel)sel.value=w.source||'';$('#wmin').value=String(w.minKills);$('#wal').checked=w.alerts;$('#wrp').checked=w.showReplay;
@@ -391,13 +392,13 @@ reels.forEach(r=>r.v=pick(r.o));drawIdeas();drawSaved();
 
 // overlay URLs
 const O=[['★ All-in-one (use this one — everything below in a single source)','all.html','1920×1080'],['Starting / BRB / Ending scene','scene.html','1920×1080'],['BRB scene (fixed text)','scene.html?title=Be%20right%20back&nocount','1920×1080'],['Scorebug (W–L, map, rank)','session.html','900×120'],['Match intro (full screen)','match.html','1920×1080'],['Instant replay banner (put in Replay scene)','replay.html','1920×1080'],['Pop-up alerts','alert.html','1920×1080'],['Lower third','lower.html','1920×1080'],['Ticker bar','ticker.html','1920×56'],['Goal bar','goal.html','600×90'],['Webcam frame (put over cam)','cam.html','480×290']];
-const base=new URL('overlays/',location.href).href;
-$('#ovl').innerHTML=O.map(o=>`<tr><td>${o[0]}</td><td class="url">${base+o[1]}</td><td style="white-space:nowrap">${o[2]}</td><td style="white-space:nowrap"><button class="b" data-c="${base+o[1]}">Copy</button> <a class="b" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="${base+o[1]}">Open</a></td></tr>`).join('');
+const base=new URL('overlays/',location.href.split('#')[0].split('?')[0]).href,KQ=p=>p+(p.includes('?')?'&':'?')+'k='+HD.room();
+$('#ovl').innerHTML=O.map(o=>{const u=base+KQ(o[1]);return`<tr><td>${o[0]}</td><td class="url">${u}</td><td style="white-space:nowrap">${o[2]}</td><td style="white-space:nowrap"><button class="b" data-c="${u}">Copy</button> <a class="b" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="${u}">Open</a></td></tr>`}).join('');
+const PL=location.href.split('#')[0].split('?')[0]+'#k='+HD.room();$('#panelLink').textContent=PL;$('#copyPanel').onclick=()=>copy(PL);
 $('#ovl').onclick=e=>e.target.dataset.c&&copy(e.target.dataset.c);
 
 // live state (shared with the overlays through OBS's browser storage)
 HD.on(s=>{S=s;$('#conn').classList.toggle('on',!!(s.live.obs&&s.live.obs.ok));render()});
-$('#selfUrl').textContent=location.href.split('#')[0];
 const INST=`curl -fsSL ${new URL('resolve/install.sh',location.href).href} | bash`;
 $('#inst').textContent=INST;
 $('#copyConsole').onclick=async()=>{let t;try{t=await(await fetch('resolve/console.lua',{cache:'no-cache'})).text()}catch{return toast('Could not load the script')}
@@ -408,8 +409,8 @@ $('#copyConsole').onclick=async()=>{let t;try{t=await(await fetch('resolve/conso
      .replace(/local MINSTARS = \d+/,'local MINSTARS = '+Math.max(1,Math.min(5,+$('#rstar').value||3)))
      .replace('local LIST = [[\n]]','local LIST = [[\n'+c+'\n]]');
   copy(t)};$('#copyInst').onclick=()=>copy(INST);
-if(!window.obsstudio)$('#dockHint').style.display='block';
-if(window.obsstudio||S.obs.password)HD.obs.connect();
+
+if(S.obs.password||window.obsstudio)HD.obs.connect();
 }
 </script>
 </body></html>

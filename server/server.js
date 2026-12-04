@@ -139,6 +139,12 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
   const graphics = VTs ? createGraphics({ getDb: () => db, VT: VTs, getMapArt }) : null;
   veto = createVeto({ dataDir, getDb: () => db, persist: () => persist(), broadcast: () => broadcast(), onDone: e => discord.announceDone(e), onCode: e => discord.announceCode(e) });
 
+  // Harbour Desk rooms: key -> latest panel state (kept in memory, saved to disk a moment after each change)
+  const HBDIR = path.join(dataDir, 'harbour'); try { fs.mkdirSync(HBDIR, { recursive: true }); } catch {}
+  const hbRooms = new Map();
+  const hbRoom = k => { let r = hbRooms.get(k); if (!r) { r = { body: null, subs: new Set(), t: null }; try { r.body = fs.readFileSync(path.join(HBDIR, k + '.json'), 'utf8'); } catch {} hbRooms.set(k, r); } return r; };
+  const hbSave = (k, r) => { clearTimeout(r.t); r.t = setTimeout(() => { try { fs.writeFileSync(path.join(HBDIR, k + '.json'), r.body); } catch {} }, 2000); r.t.unref && r.t.unref(); };
+  const hbPing = setInterval(() => hbRooms.forEach(r => r.subs.forEach(s => s.write(': ping\n\n'))), 25000); hbPing.unref();
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x'), p = u.pathname;
     const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
@@ -206,6 +212,24 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/api/maps' && req.method === 'GET') { const d = await getMapArt(); res.setHeader('Cache-Control', 'public, max-age=3600'); return json(200, d); }
       if (p === '/healthz') return json(200, { ok: true });
       if (p === '/api/state' && req.method === 'GET') return json(200, { tournaments: db.tournaments, signupCounts: Object.fromEntries(db.tournaments.map(t => [t.id, db.signups.filter(s => s.tid === t.id).length])) });
+      // Harbour Desk relay: the streamer's control panel (any browser) pushes its state here; their OBS overlays follow it live.
+      { const hm = /^\/api\/harbour\/([A-Za-z0-9_-]{16,64})(\/events)?$/.exec(p);
+        if (hm) {
+          const room = hbRoom(hm[1]);
+          if (hm[2] && req.method === 'GET') {
+            res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+            res.write(room.body ? `event: state\ndata: ${room.body}\n\n` : ': empty\n\n'); room.subs.add(res); req.on('close', () => room.subs.delete(res)); return;
+          }
+          if (req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(room.body || '{}'); }
+          if (req.method === 'PUT') {
+            if (over('harbour', ip, 900, 60e3)) return json(429, { error: 'Slow down.' });
+            const body = await readBody(req, 400e3), obj = JSON.parse(body);
+            if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return json(400, { error: 'bad state' });
+            room.body = JSON.stringify(obj); room.subs.forEach(r => r.write(`event: state\ndata: ${room.body}\n\n`)); hbSave(hm[1], room);
+            return json(200, { ok: true });
+          }
+          return json(405, { error: 'method' });
+        } }
       if (p === '/api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': ok\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return; }
       if (p === '/api/state' && req.method === 'PUT') { if (!admin()) return; db.tournaments = sanitize(JSON.parse(await readBody(req, 8e6)), mkLogo); veto.overlay(db.tournaments); persist(); broadcast(); try { discord.onState(db.tournaments); } catch {} return json(200, { ok: true }); }
       // Pick'em: visitors predict match winners (locks when a match starts), leaderboard by correct picks
@@ -331,7 +355,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
     server.once('error', reject);
     server.listen(port, host, () => resolve({
       port: server.address().port, lan: lanAddresses(),
-      close: () => new Promise(r => { clearInterval(ping); clients.forEach(c => c.end()); server.close(() => r()); server.closeAllConnections?.(); })
+      close: () => new Promise(r => { clearInterval(ping); clearInterval(hbPing); clients.forEach(c => c.end()); hbRooms.forEach(h => { clearTimeout(h.t); h.subs.forEach(c => c.end()); }); server.close(() => r()); server.closeAllConnections?.(); })
     }));
   });
 }
