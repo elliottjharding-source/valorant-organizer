@@ -178,16 +178,47 @@
     return 'Overlay is on top in "' + sceneName + '"' + (fixed ? ' · fixed ' + fixed + ' old overlay link' + (fixed > 1 ? 's' : '') : '');
   }
 
+  const RB_OFF = "OBS replay buffer isn't enabled — OBS → Settings → Output → Replay Buffer → tick Enable Replay Buffer, then OK";
   let lastReplay = null, prevScene = null, backTimer = null, pendingKind = null;
   async function saveReplay(kind) {
     pendingKind = kind || 'Instant replay';
     try { await obs.call('SaveReplayBuffer'); return 'Saving replay…'; }
     catch (e) {
-      if (/not active|inactive|501/i.test(e.message)) { await obs.call('StartReplayBuffer').catch(() => {}); throw new Error('Replay buffer was off — started it. Try again in a few seconds.'); }
+      if (/not active|inactive|501/i.test(e.message)) {
+        await obs.call('StartReplayBuffer').catch(() => { throw new Error(RB_OFF); });
+        throw new Error('Replay buffer was off — started it. Try again in a few seconds.');
+      }
       throw e;
     }
   }
+  // make the Replay scene + media source if they don't exist yet
+  async function ensureReplayScene(file) {
+    const o = state.obs, sceneName = o.replayScene || 'Replay', inputName = o.mediaSource || 'Replay Media';
+    const scenes = ((await obs.call('GetSceneList')).scenes || []).map(x => x.sceneName);
+    if (!scenes.includes(sceneName)) await obs.call('CreateScene', { sceneName });
+    const inputs = ((await obs.call('GetInputList')).inputs || []).map(i => i.inputName);
+    let id = null;
+    try { id = (await obs.call('GetSceneItemId', { sceneName, sourceName: inputName })).sceneItemId; } catch {}
+    if (id == null) {
+      if (inputs.includes(inputName)) id = (await obs.call('CreateSceneItem', { sceneName, sourceName: inputName })).sceneItemId;
+      else id = (await obs.call('CreateInput', { sceneName, inputName, inputKind: 'ffmpeg_source', inputSettings: { is_local_file: true, local_file: file, restart_on_activate: true, close_when_inactive: true, looping: false } })).sceneItemId;
+      const v = await obs.call('GetVideoSettings').catch(() => ({ baseWidth: 1920, baseHeight: 1080 }));
+      await obs.call('SetSceneItemTransform', { sceneName, sceneItemId: id, sceneItemTransform: { positionX: 0, positionY: 0, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0, boundsWidth: v.baseWidth || 1920, boundsHeight: v.baseHeight || 1080 } }).catch(() => {});
+      await obs.call('SetSceneItemIndex', { sceneName, sceneItemId: id, sceneItemIndex: 0 }).catch(() => {});
+      // replay banner on top, if the overlay exists
+      if (inputs.includes(OVL)) {
+        let oid = null; try { oid = (await obs.call('GetSceneItemId', { sceneName, sourceName: OVL })).sceneItemId; } catch {}
+        if (oid == null) try {
+          oid = (await obs.call('CreateSceneItem', { sceneName, sourceName: OVL })).sceneItemId;
+          await obs.call('SetSceneItemTransform', { sceneName, sceneItemId: oid, sceneItemTransform: { positionX: 0, positionY: 0, scaleX: (v.baseWidth || 1920) / 1920, scaleY: (v.baseHeight || 1080) / 1080 } }).catch(() => {});
+        } catch {}
+      }
+      wlog('Made the ' + sceneName + ' scene in OBS');
+    }
+    await obs.call('SetSceneItemEnabled', { sceneName, sceneItemId: id, sceneItemEnabled: true }).catch(() => {});
+  }
   async function playReplay(file) {
+    await ensureReplayScene(file);
     const o = state.obs, cur = await obs.call('GetCurrentProgramScene'), name = cur.sceneName || cur.currentProgramSceneName;
     if (name !== o.replayScene) prevScene = name;
     await obs.call('SetInputSettings', { inputName: o.mediaSource, inputSettings: { is_local_file: true, local_file: file, restart_on_activate: true, close_when_inactive: true, looping: false } });
@@ -214,7 +245,7 @@
       // an earlier auto-clip whose kills are all inside this replay is redundant
       const older = state.clips.map(c => c.auto && !c.used && c.walls && c.walls.length && c.walls.every(k => now - k < win) && c.walls.every(k => walls.includes(k)) ? { ...c, used: true, note: (c.note ? c.note + ' · ' : '') + 'inside a later clip' } : c);
       set({ clips: [{ id: Date.now(), t, at: Date.now(), map: state.session.map || '', note: kind && kind !== 'Instant replay' && !auto ? kind : '', tag: kills.length ? kills.length + 'K' : 'Highlight', stars: Math.min(5, Math.max(2, kills.length + 1)), used: false, file: lastReplay, kills, utils, auto, walls }, ...older] });
-      if (auto ? state.watch.showReplay : state.obs.autoPlay) { pendingKind = kind; playReplay(lastReplay).catch(e => console.log('Replay failed:', e.message)); }
+      if (auto ? state.watch.showReplay : state.obs.autoPlay) { pendingKind = kind; playReplay(lastReplay).catch(e => { wlog('Replay failed: ' + e.message); set({ live: { watch: { log: W.log } } }); }); }
       else pendingKind = null;
     }
     if (type === 'MediaInputPlaybackEnded' && d.inputName === state.obs.mediaSource && state.replay.playing) back();
@@ -280,7 +311,7 @@
     if (!state.watch.source) throw new Error('Pick your game capture source first');
     if (!window.HDDetect) throw new Error('Detector not loaded');
     W.tracker = new HDDetect.Tracker(); W.running = true; wlog('Watching ' + state.watch.source); watchLoop();
-    obs.call('GetReplayBufferStatus').then(r => { if (!r.outputActive) obs.call('StartReplayBuffer').then(() => wlog('Started replay buffer')).catch(() => {}); }).catch(() => {});
+    obs.call('GetReplayBufferStatus').then(r => { if (!r.outputActive) obs.call('StartReplayBuffer').then(() => wlog('Started replay buffer')).catch(() => wlog(RB_OFF)); }).catch(() => {});
     return 'Auto-clipper on';
   }
   function watchStop() { W.running = false; clearTimeout(W.timer); return 'Auto-clipper off'; }
