@@ -75,7 +75,7 @@ th{color:var(--mute);font-weight:600;font-size:13px}
     <p class="mute">Reads your game through OBS ~10×/sec. Spots kills (the kill banner) and utility (ability bars), pops multi-kill alerts, saves the replay after a play, and logs kill + util times so the Resolve script cuts right on them.</p>
     <div class="row">
       <div><label for="wsrc">Source to watch (game capture or a media clip)</label><select id="wsrc"></select></div>
-      <div><label for="wmin">Auto-save replay from</label><select id="wmin"><option value="1">1 kill</option><option value="2">2 kills</option><option value="3">3 kills</option><option value="4">4 kills</option><option value="5">Aces only</option><option value="99">Never</option></select></div>
+      <div><label for="wmin">Replay rounds with at least</label><select id="wmin"><option value="1">1 kill</option><option value="2">2 kills</option><option value="3">3 kills</option><option value="4">4 kills</option><option value="5">Aces only</option><option value="99">Never</option></select></div>
       <div><label for="wbuf">Replay buffer length (sec)</label><input id="wbuf" type="number" min="5" max="300"></div>
     </div>
     <div class="row" style="margin-top:10px">
@@ -263,7 +263,7 @@ $('#oap').onchange=e=>post({obs:{autoPlay:e.target.checked}});
 $('#wmin').onchange=e=>post({watch:{minKills:+e.target.value}});
 $('#wal').onchange=e=>post({watch:{alerts:e.target.checked}});
 $('#wrp').onchange=e=>post({watch:{showReplay:e.target.checked}});
-$('#wplay').onclick=()=>run(HD.watch.playRound);
+$('#wplay').onclick=()=>run(HD.watch.endRound);
 $('#wgo').onclick=()=>run(async()=>HD.watch.running()?HD.watch.stop():HD.watch.start());
 const run=async f=>{try{const m=await f();if(m)toast(m)}catch(e){toast(e.message)}};
 $('#oc').onclick=()=>{HD.obs.connect();toast('Connecting to OBS…')};
