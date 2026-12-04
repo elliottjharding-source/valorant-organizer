@@ -14,6 +14,7 @@
     clips: [],
     obs: { url: 'ws://127.0.0.1:4455', password: '', replayScene: 'Replay', mediaSource: 'Replay Media', autoPlay: true },
     replay: { id: 0, playing: false, kind: 'Instant replay' },
+    layout: { screen: 'game', score: true, cam: true, goal: false, ticker: false, lower: true, camX: 1452, camY: 300, camW: 452, camH: 290, scoreY: 400 },
     live: { obs: { ok: false, msg: 'Not connected' }, scenes: [], scene: '' },
   };
   const isObj = v => v && typeof v === 'object' && !Array.isArray(v);

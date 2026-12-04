@@ -59,6 +59,16 @@ th{color:var(--mute);font-weight:600;font-size:13px}
 <main>
 
 <section class="tab" data-tab="Live">
+  <div class="card wide">
+    <h2>On screen now <span class="mute">· all-in-one overlay</span></h2>
+    <div class="row" id="screens"></div>
+    <div class="row" id="layers" style="margin-top:10px"></div>
+    <details style="margin-top:10px"><summary class="mute" style="cursor:pointer">Line up the webcam frame and scorebug</summary>
+      <div class="row" id="camPre" style="margin-top:8px"></div>
+      <div class="row"><div><label for="cx">Cam left</label><input id="cx" type="number"></div><div><label for="cy">Cam top</label><input id="cy" type="number"></div><div><label for="cw">Cam width</label><input id="cw" type="number"></div><div><label for="ch">Cam height</label><input id="ch" type="number"></div><div><label for="sy">Scorebug top</label><input id="sy" type="number"></div></div>
+      <p class="mute">Match these to your webcam source in OBS (right-click it → Transform → Edit Transform shows its position and size).</p>
+    </details>
+  </div>
   <div class="card">
     <h2>Ranked session</h2>
     <div class="stat"><div><div class="big" id="wl">0–0–0</div><div class="mute">W–L–D</div></div>
@@ -172,6 +182,7 @@ th{color:var(--mute);font-weight:600;font-size:13px}
 <section class="tab" data-tab="Overlays">
   <div class="card wide">
     <h2>OBS browser sources</h2>
+    <p><b>Easiest:</b> add only the <b>All-in-one</b> URL as a Browser source (1920×1080) on top of your game capture, and copy that source into your Replay scene (right-click → Copy, then Paste (Reference)). Switch screens from Live → On screen now.</p>
     <p><b>Step 1 — the panel:</b> OBS → Docks → Custom Browser Docks → paste this page's URL. Control everything from that dock; changes reach the overlays instantly.</p>
     <p class="mute"><b>Step 2 — the overlays:</b> Sources → + → Browser → paste URL, set width/height below. Untick “Shutdown source when not visible” so alerts stay connected.</p>
     <h2 style="margin-top:16px">Instant replay setup (once)</h2>
@@ -207,7 +218,7 @@ let start='Live';try{start=localStorage.hdTab||'Live'}catch{}show(start);
 
 // bind simple fields: id -> path
 const F={rank:'session.rank',rr:'session.rr',lt1:'lower.title',lt2:'lower.sub',gl:'goal.label',gc:'goal.current',gt:'goal.target',
-  st:'scene.title',ss:'scene.sub',tsp:'ticker.speed',bn:'brand.name',btg:'brand.tagline',bso:'brand.socials',bw:'brand.water',ba:'brand.accent',ou:'obs.url',opw:'obs.password',ors:'obs.replayScene',oms:'obs.mediaSource',mapSel:'session.map'};
+  st:'scene.title',ss:'scene.sub',tsp:'ticker.speed',bn:'brand.name',btg:'brand.tagline',bso:'brand.socials',bw:'brand.water',ba:'brand.accent',ou:'obs.url',opw:'obs.password',ors:'obs.replayScene',oms:'obs.mediaSource',mapSel:'session.map',cx:'layout.camX',cy:'layout.camY',cw:'layout.camW',ch:'layout.camH',sy:'layout.scoreY'};
 const get=(o,p)=>p.split('.').reduce((a,k)=>a?.[k],o);
 const patch=(p,v)=>{const [a,b]=p.split('.');return{[a]:{[b]:v}}};
 for(const [id,p] of Object.entries(F)){const el=$('#'+id);el.addEventListener('input',()=>{const v=el.type==='number'?Number(el.value):el.value;post(patch(p,v))})}
@@ -225,7 +236,10 @@ $('#scenes').onclick=e=>e.target.dataset.sc!==undefined&&run(()=>HD.obs.scene(S.
 function render(){
   for(const [id,p] of Object.entries(F)){const el=$('#'+id);if(document.activeElement!==el)el.value=get(S,p)}
   if(document.activeElement!==$('#tk'))$('#tk').value=S.ticker.items.join('\n');
-  $('#showRank').checked=S.session.showRank;$('#oap').checked=S.obs.autoPlay;
+  $('#showRank').checked=S.session.showRank;
+  const L2=S.layout,on=L2.screen==='scene'?({'Be right back':'brb','Thanks for watching':'ending'}[S.scene.title]||'starting'):L2.screen;
+  $$('[data-scr]').forEach(b=>b.classList.toggle('p',b.dataset.scr===on));
+  $$('[data-lay]').forEach(c=>c.checked=!!L2[c.dataset.lay]);$('#oap').checked=S.obs.autoPlay;
   const L=S.live||{obs:{}};$('#obsSt').textContent='· '+(L.obs.msg||'');$('#obsSt').style.color=L.obs.ok?'var(--ok)':'var(--accent)';
   $('#scenes').innerHTML=(L.scenes||[]).length?L.scenes.map((n,i)=>`<button class="b${n===L.scene?' p':''}" data-sc="${i}">${esc(n)}</button>`).join(''):'<span class="mute">Connect OBS to see scenes.</span>';
   const x=S.session,d=x.rr-x.startRr;
@@ -259,6 +273,18 @@ $('#ltShow').onclick=()=>post({lower:{show:true}});$('#ltHide').onclick=()=>post
 $('#ltPulse').onclick=()=>{post({lower:{show:true}});setTimeout(()=>post({lower:{show:false}}),8000)};
 $('#gp').onclick=()=>post({goal:{current:S.goal.current+1}});$('#gm').onclick=()=>post({goal:{current:S.goal.current-1}});
 
+// all-in-one layout
+const SCR=[['game','Gameplay'],['starting','Starting soon'],['brb','BRB'],['ending','Ending'],['match','Match intro']];
+$('#screens').innerHTML=SCR.map(x=>`<button class="b" data-scr="${x[0]}">${x[1]}</button>`).join('');
+$('#screens').onclick=e=>{const k=e.target.dataset.scr;if(!k)return;
+  if(k==='game'||k==='match')return post({layout:{screen:k}});
+  const p=PR[{starting:0,brb:1,ending:2}[k]];post({layout:{screen:'scene'},scene:{title:p[1],sub:p[2]}})};
+const LAY=[['score','Scorebug'],['cam','Cam frame'],['goal','Goal bar'],['lower','Lower third'],['ticker','Ticker']];
+$('#layers').innerHTML=LAY.map(x=>`<label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);flex:0 1 auto;padding-right:14px"><input type="checkbox" data-lay="${x[0]}" style="width:22px;height:22px">${x[1]}</label>`).join('');
+$('#layers').onchange=e=>{const k=e.target.dataset.lay;if(k)post({layout:{[k]:e.target.checked}})};
+const CP=[['Right side',{camX:1452,camY:300,camW:452,camH:290}],['Bottom left',{camX:16,camY:690,camW:420,camH:270}],['Bottom right',{camX:1484,camY:640,camW:420,camH:270}]];
+$('#camPre').innerHTML=CP.map((c,i)=>`<button class="b" data-cp="${i}">${c[0]}</button>`).join('');
+$('#camPre').onclick=e=>{const c=CP[e.target.dataset.cp];if(c)post({layout:c[1]})};
 // scenes
 const PR=[['Starting','Starting soon','Grab a drink — the tide is coming in'],['BRB','Be right back','Refilling the cove'],['Ending','Thanks for watching','Raid incoming — see you next stream']];
 $('#presets').innerHTML=PR.map((p,i)=>`<button class="b" data-p="${i}">${p[0]}</button>`).join('');
@@ -320,7 +346,7 @@ $('#saved').onclick=e=>{const i=e.target.dataset.ds;if(i===undefined)return;save
 reels.forEach(r=>r.v=pick(r.o));drawIdeas();drawSaved();
 
 // overlay URLs
-const O=[['Starting / BRB / Ending scene','scene.html','1920×1080'],['BRB scene (fixed text)','scene.html?title=Be%20right%20back&nocount','1920×1080'],['Scorebug (W–L, map, rank)','session.html','900×120'],['Match intro (full screen)','match.html','1920×1080'],['Instant replay banner (put in Replay scene)','replay.html','1920×1080'],['Pop-up alerts','alert.html','1920×1080'],['Lower third','lower.html','1920×1080'],['Ticker bar','ticker.html','1920×56'],['Goal bar','goal.html','600×90'],['Webcam frame (put over cam)','cam.html','480×290']];
+const O=[['★ All-in-one (use this one — everything below in a single source)','all.html','1920×1080'],['Starting / BRB / Ending scene','scene.html','1920×1080'],['BRB scene (fixed text)','scene.html?title=Be%20right%20back&nocount','1920×1080'],['Scorebug (W–L, map, rank)','session.html','900×120'],['Match intro (full screen)','match.html','1920×1080'],['Instant replay banner (put in Replay scene)','replay.html','1920×1080'],['Pop-up alerts','alert.html','1920×1080'],['Lower third','lower.html','1920×1080'],['Ticker bar','ticker.html','1920×56'],['Goal bar','goal.html','600×90'],['Webcam frame (put over cam)','cam.html','480×290']];
 const base=new URL('overlays/',location.href).href;
 $('#ovl').innerHTML=O.map(o=>`<tr><td>${o[0]}</td><td class="url">${base+o[1]}</td><td style="white-space:nowrap">${o[2]}</td><td style="white-space:nowrap"><button class="b" data-c="${base+o[1]}">Copy</button> <a class="b" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="${base+o[1]}">Open</a></td></tr>`).join('');
 $('#ovl').onclick=e=>e.target.dataset.c&&copy(e.target.dataset.c);

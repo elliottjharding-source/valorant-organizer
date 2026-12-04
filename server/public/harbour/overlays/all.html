@@ -1,0 +1,37 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Harbour Desk — all-in-one</title>
+<style>
+html,body{margin:0;width:1920px;height:1080px;background:transparent;overflow:hidden}
+iframe{position:absolute;border:0;background:transparent;transition:opacity .5s}
+.off{opacity:0;pointer-events:none}
+#full{left:0;top:0;width:1920px;height:1080px}
+</style></head><body>
+<!-- gameplay HUD -->
+<iframe id="score" src="session.html" style="left:0;width:960px;height:130px"></iframe>
+<iframe id="cam" src="cam.html"></iframe>
+<iframe id="goal" src="goal.html" style="width:452px;height:90px"></iframe>
+<iframe id="ticker" src="ticker.html" style="left:0;bottom:0;width:1920px;height:52px"></iframe>
+<iframe id="lower" src="lower.html" style="left:0;top:0;width:1920px;height:1080px"></iframe>
+<!-- full-screen screens -->
+<iframe id="full" class="off"></iframe>
+<!-- always on top -->
+<iframe src="replay.html" style="left:0;top:0;width:1920px;height:1080px"></iframe>
+<iframe src="alert.html" style="left:0;top:0;width:1920px;height:1080px"></iframe>
+<script src="../hd.js"></script>
+<script>
+{
+const $=s=>document.getElementById(s);
+const px=(el,o)=>{for(const k in o)el.style[k]=o[k]+'px'};
+let cur='';
+HD.on(s=>{
+  const L=s.layout,game=L.screen==='game';
+  const want=L.screen==='match'?'match.html':L.screen==='scene'?'scene.html':'';
+  if(want&&want!==cur){$('full').src=want;cur=want}
+  $('full').classList.toggle('off',game);
+  const show=(id,on)=>$(id).classList.toggle('off',!(game&&on));
+  show('score',L.score);show('cam',L.cam);show('goal',L.goal);show('ticker',L.ticker);show('lower',L.lower);
+  px($('score'),{top:L.scoreY});
+  px($('cam'),{left:L.camX,top:L.camY,width:L.camW,height:L.camH});
+  px($('goal'),{left:L.camX,top:L.camY+L.camH+6});
+});
+}
+</script></body></html>
