@@ -179,11 +179,14 @@
   }
 
   const RB_OFF = "OBS replay buffer isn't enabled — OBS → Settings → Output → Replay Buffer → tick Enable Replay Buffer, then OK";
+  const saveKinds = []; // one entry per save in flight, so the saved event knows which save it was
   let lastReplay = null, prevScene = null, backTimer = null, pendingKind = null;
   async function saveReplay(kind) {
     pendingKind = kind || 'Instant replay';
+    saveKinds.push(pendingKind);
     try { await obs.call('SaveReplayBuffer'); return 'Saving replay…'; }
     catch (e) {
+      saveKinds.pop();
       if (/not active|inactive|501/i.test(e.message)) {
         await obs.call('StartReplayBuffer').catch(() => { throw new Error(RB_OFF); });
         throw new Error('Replay buffer was off — started it. Try again in a few seconds.');
@@ -239,16 +242,21 @@
       const now = Date.now() / 1000, win = Math.max(state.watch.bufferSec || 30, 150);
       const kills = W.kills.filter(k => now - k < win).map(k => +(k - now).toFixed(2)); // seconds before the end of the file
       const utils = W.utils.filter(u => now - u.t < win).map(u => ({ b: +(u.t - now).toFixed(2), name: u.name }));
-      const auto = pendingKind && pendingKind.startsWith('auto:');
-      const kind = auto ? pendingKind.slice(5) : pendingKind;
+      const sk = saveKinds.length ? saveKinds.shift() : pendingKind;
+      const auto = sk && sk.startsWith('auto:');
+      const kind = auto ? sk.slice(5) : sk;
       const walls = W.kills.filter(k => now - k < win);
       // an earlier auto-clip whose kills are all inside this replay is redundant
       const older = state.clips.map(c => c.auto && !c.used && c.walls && c.walls.length && c.walls.every(k => now - k < win) && c.walls.every(k => walls.includes(k)) ? { ...c, used: true, note: (c.note ? c.note + ' · ' : '') + 'inside a later clip' } : c);
       set({ clips: [{ id: Date.now(), t, at: Date.now(), map: state.session.map || '', note: kind && kind !== 'Instant replay' && !auto ? kind : '', tag: kills.length ? kills.length + 'K' : 'Highlight', stars: Math.min(5, Math.max(2, kills.length + 1)), used: false, file: lastReplay, kills, utils, auto, walls }, ...older] });
       if (auto) {
         pendingKind = null;
-        const rk = (W.saving || []).map(k => k - now); W.saving = null; // kill times, seconds before the end of the file
-        if (state.watch.showReplay && rk.length) playRound(lastReplay, rk).catch(e => { W.playing = false; wlog('Replay failed: ' + e.message); });
+        W.files.push({ file: lastReplay, end: now });
+        if (kind === 'Round') {
+          const ks = W.saving || []; W.saving = null;
+          const files = W.files.splice(0);
+          if (state.watch.showReplay && ks.length) playRound(files, ks).catch(e => { W.playing = false; wlog('Replay failed: ' + e.message); if (state.replay.playing) back(); });
+        }
       } else if (state.obs.autoPlay) { pendingKind = kind; playReplay(lastReplay).catch(e => wlog('Replay failed: ' + e.message)); }
       else pendingKind = null;
     }
@@ -258,7 +266,7 @@
   }
 
   // ---- auto-clipper: reads the game HUD from OBS screenshots ----
-  const W = { running: false, kills: [], utils: [], timer: null, tracker: null, log: [], roundKills: [], saving: null, fall: null, playing: false };
+  const W = { running: false, kills: [], utils: [], timer: null, tracker: null, log: [], roundKills: [], saving: null, fall: null, playing: false, files: [], saveT: null, firstUnsaved: 0, rbSec: 0 };
   const wait = ms => obs.batch([{ requestType: 'Sleep', requestData: { sleepMillis: ms } }]); // not slowed down in a background tab
   // Cuts: kills less than 10 s apart play straight through; longer gaps skip to 3 s before the next kill.
   function cuts(rk) {
@@ -268,29 +276,46 @@
     out.push(g);
     return out.map(x => [x[0] - 3, x[x.length - 1] + 2]);
   }
-  async function playRound(file, rk) {
+  // Plays the round from the replays saved during it (wall-clock times). Each file holds its last RB seconds.
+  async function playRound(files, ks) {
     if (W.playing) return;
     W.playing = true;
-    const n = rk.length, label = n > 2 ? 'Round replay · ' + n + ' kills' : n === 2 ? 'Double kill' : 'Kill';
-    const segs = cuts(rk), inputName = state.obs.mediaSource;
+    const n = ks.length, label = n > 2 ? 'Round replay · ' + n + ' kills' : n === 2 ? 'Double kill' : 'Kill';
+    const segs = cuts(ks), inputName = state.obs.mediaSource, rb = W.rbSec || 30;
+    files.forEach(f => f.start = f.end - rb);
     wlog('Round over — ' + n + ' kill' + (n > 1 ? 's' : '') + ', replaying' + (n > 2 ? ' the round' : '') + (segs.length > 1 ? ', skipping ' + (segs.length - 1) + ' gap' + (segs.length > 2 ? 's' : '') : ''));
-    pendingKind = label;
-    await playReplay(file);
-    clearTimeout(backTimer); backTimer = setTimeout(back, 200000);
-    let st = {};
-    for (let i = 0; i < 30; i++) { st = await obs.call('GetMediaInputStatus', { inputName }).catch(() => ({})); if (st.mediaDuration > 0) break; await wait(100); }
-    const dur = (st.mediaDuration || 0) / 1000;
-    if (dur > 0) {
-      for (let i = 0; i < segs.length && state.replay.playing; i++) {
-        const from = Math.max(0, dur + segs[i][0]), to = Math.min(dur, dur + segs[i][1]);
-        if (i > 0) set({ replay: { kind: '⏩ Skipping ahead' } });
-        await obs.call('SetMediaInputCursor', { inputName, mediaCursor: Math.round(from * 1000) }).catch(() => {});
-        if (i > 0) { await wait(700); set({ replay: { kind: label } }); }
-        for (let guard = 0; guard < 600 && state.replay.playing; guard++) {
+    let cur = null, started = false;
+    async function load(f) {
+      if (!started) { pendingKind = label; await playReplay(f.file); started = true; clearTimeout(backTimer); backTimer = setTimeout(back, 200000); }
+      else {
+        await obs.call('SetInputSettings', { inputName, inputSettings: { local_file: f.file } });
+        await obs.call('TriggerMediaInputAction', { inputName, mediaAction: 'OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART' }).catch(() => {});
+      }
+      let st = {};
+      for (let i = 0; i < 30; i++) { await wait(100); st = await obs.call('GetMediaInputStatus', { inputName }).catch(() => ({})); if (st.mediaDuration > 0) break; }
+      if (st.mediaDuration > 0) f.start = f.end - st.mediaDuration / 1000;
+      cur = f;
+    }
+    for (let i = 0; i < segs.length; i++) {
+      let [from, to] = segs[i];
+      if (i > 0 && started) set({ replay: { kind: '⏩ Skipping ahead' } });
+      let guard = 0;
+      while (from < to - 0.2 && guard++ < 10 && (!started || state.replay.playing)) {
+        const later = files.filter(f => f.end > from + 0.5);
+        if (!later.length) break;
+        const cover = later.filter(f => f.start <= from + 0.5);
+        let f = cover.includes(cur) ? cur : cover.length ? cover.reduce((x, y) => y.end > x.end ? y : x) : later.reduce((x, y) => y.start < x.start ? y : x);
+        if (f !== cur) await load(f);
+        if (from < f.start) from = f.start; // older than anything saved
+        const end = Math.min(to, f.end);
+        await obs.call('SetMediaInputCursor', { inputName, mediaCursor: Math.max(0, Math.round((from - f.start) * 1000)) }).catch(() => {});
+        if (i > 0) setTimeout(() => state.replay.playing && set({ replay: { kind: label } }), 700);
+        for (let g = 0; g < 600 && state.replay.playing; g++) {
           const r = await obs.batch([{ requestType: 'Sleep', requestData: { sleepMillis: 150 } }, { requestType: 'GetMediaInputStatus', requestData: { inputName } }]).catch(() => []);
           const m = (r[1] && r[1].responseData) || {};
-          if (m.mediaCursor / 1000 >= to || m.mediaState === 'OBS_MEDIA_STATE_ENDED') break;
+          if (f.start + m.mediaCursor / 1000 >= end || m.mediaState === 'OBS_MEDIA_STATE_ENDED') break;
         }
+        from = end;
       }
     }
     W.playing = false;
@@ -302,6 +327,7 @@
     const ks = W.roundKills.splice(0);
     if (!ks.length) return 'No kills this round';
     if (ks.length < (state.watch.minKills || 1)) { wlog('Round over — ' + ks.length + ' kill, not clipped'); return ''; }
+    clearTimeout(W.saveT); W.saveT = null;
     W.saving = ks;
     saveReplay('auto:Round').catch(e => { W.saving = null; wlog('Replay not saved: ' + e.message); });
     return why === 'button' ? 'Saving the round…' : '';
@@ -332,6 +358,10 @@
       wlog(e.name + (e.n > 1 ? ' (' + e.n + ')' : ''));
       if (ws.alerts && e.n >= 2) set({ alert: { id: Date.now(), kind: state.brand.name, text: e.name.toUpperCase() } });
       W.roundKills.push(e.wall);
+      // save quietly during the round so early kills aren't lost from a short replay buffer
+      if (!W.saveT) W.firstUnsaved = e.wall;
+      clearTimeout(W.saveT);
+      W.saveT = setTimeout(() => { W.saveT = null; saveReplay('auto:mid').catch(err => wlog('Replay not saved: ' + err.message)); }, e.wall - W.firstUnsaved > 15 ? 500 : 4000);
       clearTimeout(W.fall); W.fall = setTimeout(() => endRound('timeout'), 90000); // if the round end is missed
     } else if (e.type === 'util') { W.utils.push({ t: e.wall, name: e.name }); W.utils = W.utils.filter(u => e.wall - u.t < 120); wlog(e.name); }
     else if (e.type === 'ult-ready') wlog('Ult ready');
@@ -366,12 +396,13 @@
     checkBuffer();
     return 'Auto-clipper on';
   }
-  function watchStop() { W.running = false; clearTimeout(W.fall); W.roundKills = []; return 'Auto-clipper off'; }
+  function watchStop() { W.running = false; clearTimeout(W.fall); clearTimeout(W.saveT); W.saveT = null; W.roundKills = []; W.files = []; return 'Auto-clipper off'; }
   async function checkBuffer() { // the whole round has to fit in the replay buffer
     try {
       const mode = (await obs.call('GetProfileParameter', { parameterCategory: 'Output', parameterName: 'Mode' })).parameterValue;
       const sec = +(await obs.call('GetProfileParameter', { parameterCategory: mode === 'Advanced' ? 'AdvOut' : 'SimpleOutput', parameterName: 'RecRBTime' })).parameterValue;
-      if (sec && sec < 120) wlog('Replay buffer is only ' + sec + ' s — set OBS → Settings → Output → Replay Buffer → Maximum Replay Time to 150 s so a whole round fits, then restart the replay buffer');
+      if (sec) W.rbSec = sec;
+      if (sec && sec < 60) wlog('Tip: replay buffer is ' + sec + ' s. 60–150 s (OBS → Settings → Output → Replay Buffer → Maximum Replay Time) gives smoother round replays');
     } catch {}
   }
 
