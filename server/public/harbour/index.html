@@ -369,7 +369,7 @@ $('#clips').addEventListener('change',e=>{const tr=e.target.closest('tr'),k=e.ta
   const v=k==='used'?e.target.checked:k==='stars'?+e.target.value:e.target.value;
   saveClips(S.clips.map(c=>c.id==tr.dataset.id?{...c,[k]:v}:c))});
 $('#clips').addEventListener('click',e=>{if(e.target.dataset.del===undefined)return;const id=e.target.closest('tr').dataset.id;saveClips(S.clips.filter(c=>c.id!=id))});
-const rline=c=>[c.file.split(/[\\/]/).pop(),c.stars,c.tag,c.map||'',(c.note||'').replace(/[|\n\]@;]/g,' '),(c.kills||[]).join(','),(c.utils||[]).map(u=>u.name+'@'+u.b).join(';')].join('|');
+const rline=c=>[c.file.split(/[\\/]/).pop(),c.stars,c.tag,c.map||'',(c.note||'').replace(/[|\n\]@;]/g,' '),(c.kills||[]).join(','),(c.utils||[]).map(u=>u.name+'@'+u.b).join(';'),c.saved||'',c.round||''].join('|');
 $('#copyResolve').onclick=()=>{const c=S.clips.filter(c=>c.file&&!c.used);if(!c.length)return toast('No unused replays with files yet');
   copy(c.slice().reverse().map(rline).join('\n'))};
 $('#copyClips').onclick=()=>copy(S.clips.map(c=>`${fmt(c.t)}  ${c.map||'-'}  [${c.tag}] ${'★'.repeat(c.stars)}  ${c.note}${c.file?'  '+c.file:''}${c.used?'  (used)':''}`).join('\n'));

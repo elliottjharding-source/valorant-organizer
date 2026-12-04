@@ -247,8 +247,9 @@
       const kind = auto ? sk.slice(5) : sk;
       const walls = W.kills.filter(k => now - k < win);
       // an earlier auto-clip whose kills are all inside this replay is redundant
-      const older = state.clips.map(c => c.auto && !c.used && c.walls && c.walls.length && c.walls.every(k => now - k < win) && c.walls.every(k => walls.includes(k)) ? { ...c, used: true, note: (c.note ? c.note + ' · ' : '') + 'inside a later clip' } : c);
-      set({ clips: [{ id: Date.now(), t, at: Date.now(), map: state.session.map || '', note: kind && kind !== 'Instant replay' && !auto ? kind : '', tag: kills.length ? kills.length + 'K' : 'Highlight', stars: Math.min(5, Math.max(2, kills.length + 1)), used: false, file: lastReplay, kills, utils, auto, walls }, ...older] });
+      const rid = auto ? (W.roundId || W.closingRound || '') : '';
+      const older = state.clips.map(c => !auto && c.auto && !c.used && c.walls && c.walls.length && c.walls.every(k => now - k < win) && c.walls.every(k => walls.includes(k)) ? { ...c, used: true, note: (c.note ? c.note + ' · ' : '') + 'inside a later clip' } : c);
+      set({ clips: [{ id: Date.now(), t, at: Date.now(), map: state.session.map || '', note: kind && kind !== 'Instant replay' && !auto ? kind : '', tag: kills.length ? kills.length + 'K' : 'Highlight', stars: Math.min(5, Math.max(2, kills.length + 1)), used: false, file: lastReplay, kills, utils, auto, walls, saved: +now.toFixed(2), round: rid }, ...older] });
       if (auto) {
         pendingKind = null;
         W.files.push({ file: lastReplay, end: now });
@@ -325,9 +326,10 @@
   function endRound(why) {
     clearTimeout(W.fall);
     const ks = W.roundKills.splice(0);
-    if (!ks.length) return 'No kills this round';
-    if (ks.length < (state.watch.minKills || 1)) { wlog('Round over — ' + ks.length + ' kill, not clipped'); return ''; }
+    if (!ks.length) { W.roundId = null; return 'No kills this round'; }
+    if (ks.length < (state.watch.minKills || 1)) { W.roundId = null; wlog('Round over — ' + ks.length + ' kill, not clipped'); return ''; }
     clearTimeout(W.saveT); W.saveT = null;
+    W.closingRound = W.roundId; W.roundId = null;
     W.saving = ks;
     saveReplay('auto:Round').catch(e => { W.saving = null; wlog('Replay not saved: ' + e.message); });
     return why === 'button' ? 'Saving the round…' : '';
@@ -358,6 +360,7 @@
       wlog(e.name + (e.n > 1 ? ' (' + e.n + ')' : ''));
       if (ws.alerts && e.n >= 2) set({ alert: { id: Date.now(), kind: state.brand.name, text: e.name.toUpperCase() } });
       W.roundKills.push(e.wall);
+      if (!W.roundId) W.roundId = 'r' + Date.now().toString(36);
       // save quietly during the round so early kills aren't lost from a short replay buffer
       if (!W.saveT) W.firstUnsaved = e.wall;
       clearTimeout(W.saveT);
