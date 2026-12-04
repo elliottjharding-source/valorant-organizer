@@ -92,7 +92,7 @@
     ws.onmessage = async m => {
       const { op, d } = JSON.parse(m.data);
       if (op === 0) {
-        const id = { rpcVersion: 1, eventSubscriptions: 4 | 64 | 256 };
+        const id = { rpcVersion: 1, eventSubscriptions: 4 | 8 | 64 | 256 };
         if (d.authentication) id.authentication = await b64sha(await b64sha((password || '') + d.authentication.salt) + d.authentication.challenge);
         ws.send(JSON.stringify({ op: 1, d: id }));
       } else if (op === 2) { obs.ready = true; status(true, 'OBS connected'); refreshScenes(); fixOverlays().catch(() => {}); }
@@ -130,7 +130,7 @@
     });
   };
   async function refreshScenes() {
-    try { const r = await obs.call('GetInputList'); set({ live: { inputs: r.inputs.filter(i => /capture|game|window|display|screen|av_capture|syphon/i.test(i.inputKind || '')).map(i => i.inputName) } }); } catch {}
+    try { const r = await obs.call('GetInputList'); set({ live: { inputs: r.inputs.filter(i => !/audio|wasapi|pulse|alsa|jack|text_|color_source/i.test(i.inputKind || '') && i.inputName !== OVL).map(i => i.inputName) } }); } catch {}
     try { const r = await obs.call('GetSceneList'); set({ live: { scenes: r.scenes.map(x => x.sceneName).reverse(), scene: r.currentProgramSceneName || '' } }); } catch {}
   }
 
@@ -219,7 +219,7 @@
     }
     if (type === 'MediaInputPlaybackEnded' && d.inputName === state.obs.mediaSource && state.replay.playing) back();
     if (type === 'CurrentProgramSceneChanged') set({ live: { scene: d.sceneName } });
-    if (/^Scene(ListChanged|NameChanged|Created|Removed)$/.test(type)) refreshScenes();
+    if (/^Scene(ListChanged|NameChanged|Created|Removed)$|^Input(Created|Removed|NameChanged)$/.test(type)) refreshScenes();
   }
 
   // ---- auto-clipper: reads the game HUD from OBS screenshots ----
