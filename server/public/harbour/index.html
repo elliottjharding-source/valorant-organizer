@@ -164,7 +164,18 @@ th{color:var(--mute);font-weight:600;font-size:13px}
   <div class="card wide">
     <h2>Auto-edit in DaVinci Resolve</h2>
     <p>The <b>Harbour Edit</b> script builds a highlight timeline from your OBS replays: it keeps the last few seconds of each, puts them in order on a 16:9 or 9:16 timeline, marks each clip with your note, and exports an MP4.</p>
-    <h2 style="margin-top:14px">Install (once)</h2>
+    <h2 style="margin-top:14px">App Store version of Resolve (no install)</h2>
+    <ol class="list">
+      <li>In Resolve, open a new project and <b>drag your OBS replay files into the Media Pool</b>.</li>
+      <li>Here: set the options, then press <b>Copy console script</b> (it includes your unused clips' ratings and notes).</li>
+      <li>In Resolve: <b>Workspace → Console</b> → click <b>Lua</b> → paste → Enter. The timeline builds and exports.</li>
+    </ol>
+    <div class="row"><div><label for="rsec">Seconds kept per clip</label><input id="rsec" type="number" value="12" min="3" max="120"></div>
+      <div><label for="rstar">Minimum stars</label><input id="rstar" type="number" value="3" min="1" max="5"></div></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--ink)"><input type="checkbox" id="rvert" style="width:22px;height:22px"> Vertical 9:16 (TikTok / Shorts)</label>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:6px;color:var(--ink)"><input type="checkbox" id="rrend" checked style="width:22px;height:22px"> Export MP4 when done</label>
+    <div class="row" style="margin-top:10px"><button class="b p" id="copyConsole">Copy console script</button><a class="b" style="display:inline-flex;align-items:center;text-decoration:none;flex:0 1 auto" href="resolve/console.lua" target="_blank">Open script as text</a></div>
+    <h2 style="margin-top:14px">Website version of Resolve: install (once)</h2>
     <p>Open Terminal (Cmd+Space, type Terminal, Enter), paste this, press Enter. No admin password needed:</p>
     <pre class="url" id="inst" style="background:#041315;border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap"></pre>
     <div class="row"><button class="b" id="copyInst">Copy install command</button></div>
@@ -355,7 +366,15 @@ $('#ovl').onclick=e=>e.target.dataset.c&&copy(e.target.dataset.c);
 HD.on(s=>{S=s;$('#conn').classList.toggle('on',!!(s.live.obs&&s.live.obs.ok));render()});
 $('#selfUrl').textContent=location.href.split('#')[0];
 const INST=`curl -fsSL ${new URL('resolve/install.sh',location.href).href} | bash`;
-$('#inst').textContent=INST;$('#copyInst').onclick=()=>copy(INST);
+$('#inst').textContent=INST;
+$('#copyConsole').onclick=async()=>{let t;try{t=await(await fetch('resolve/console.lua',{cache:'no-cache'})).text()}catch{return toast('Could not load the script')}
+  const c=S.clips.filter(c=>c.file&&!c.used).slice().reverse().map(c=>[c.file.split(/[\\/]/).pop(),c.stars,c.tag,c.map||'',(c.note||'').replace(/[|\n\]]/g,' ')].join('|')).join('\n');
+  t=t.replace(/local SECONDS\s*=\s*\d+/,'local SECONDS  = '+Math.max(3,+$('#rsec').value||12))
+     .replace(/local VERTICAL = \w+/,'local VERTICAL = '+$('#rvert').checked)
+     .replace(/local RENDER\s*=\s*\w+/,'local RENDER   = '+$('#rrend').checked)
+     .replace(/local MINSTARS = \d+/,'local MINSTARS = '+Math.max(1,Math.min(5,+$('#rstar').value||3)))
+     .replace('local LIST = [[\n]]','local LIST = [[\n'+c+'\n]]');
+  copy(t)};$('#copyInst').onclick=()=>copy(INST);
 if(!window.obsstudio)$('#dockHint').style.display='block';
 if(window.obsstudio||S.obs.password)HD.obs.connect();
 }
