@@ -1,0 +1,77 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Discord server builder</title>
+<style>
+:root{--bg:#0f1117;--card:#181b24;--line:#2a2f3d;--ink:#e8eaf0;--mute:#9aa1b2;--acc:#5865f2;--ok:#3ba55d;--bad:#ed4245}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:760px;margin:0 auto;padding:32px 18px 80px}h1{font-size:30px;margin:0 0 4px}h2{font-size:19px;margin:0 0 10px}
+.sub{color:var(--mute);margin:0 0 24px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:14px 0}
+.n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--acc);font-weight:700;margin-right:10px;font-size:15px}
+ol{margin:6px 0 0;padding-left:22px}li{margin:4px 0}a{color:#8b95ff}code{background:#0b0d12;padding:2px 6px;border-radius:5px}
+input[type=text],input[type=password],select{width:100%;padding:11px 12px;border-radius:8px;border:1px solid var(--line);background:#0b0d12;color:var(--ink);font:inherit;margin:6px 0 10px}
+label.c{display:flex;gap:10px;align-items:center;margin:8px 0}label.c input{width:20px;height:20px}
+button,.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border:0;border-radius:8px;background:var(--acc);color:#fff;font:600 15px system-ui;cursor:pointer;text-decoration:none}
+button.g{background:#2b2f3c}button:disabled{opacity:.5;cursor:wait}.msg{margin-top:10px;min-height:22px}.err{color:#ff8a8c}.good{color:#7ee2a0}
+.dim{opacity:.45;pointer-events:none}.prev{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;font-size:14px;color:var(--mute)}.prev b{color:var(--ink);display:block;margin-top:8px}
+@media(max-width:560px){.prev{grid-template-columns:1fr}}
+</style></head><body><main>
+<h1>Discord server builder</h1>
+<p class="sub">Sets up a full community server for a streamer or creator in one click: roles, channels, rules and welcome posts.</p>
+
+<div class="card"><h2><span class="n">1</span>Make an empty server</h2>
+<ol><li>In Discord, click <b>+</b> (Add a Server) → <b>Create My Own</b> → <b>For me and my friends</b>.</li><li>Give it any name — the builder can rename it.</li></ol></div>
+
+<div class="card"><h2><span class="n">2</span>Make a bot (2 minutes, free)</h2>
+<ol><li>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a> → <b>New Application</b> → any name → Create.</li>
+<li>Left menu → <b>Bot</b> → <b>Reset Token</b> → <b>Copy</b>.</li><li>Paste it here. It's only used to build the server and is not saved.</li></ol>
+<input type="password" id="tok" placeholder="Bot token" autocomplete="off">
+<div id="inv" class="msg"></div></div>
+
+<div class="card" id="c3"><h2><span class="n">3</span>Pick the server</h2>
+<button class="g" id="find">Find my servers</button>
+<select id="gid" style="display:none"></select><div id="m3" class="msg"></div></div>
+
+<div class="card" id="c4"><h2><span class="n">4</span>Build</h2>
+<label for="name">Server name</label><input type="text" id="name" placeholder="e.g. Tilted Lobby" maxlength="90">
+<label for="live">Stream link (optional)</label><input type="text" id="live" placeholder="https://twitch.tv/yourname">
+<label class="c"><input type="checkbox" id="ren" checked> Rename the server to this name</label>
+<label class="c"><input type="checkbox" id="cln" checked> Remove Discord's default #general and General voice</label>
+<label class="c"><input type="checkbox" id="rnk" checked> Add Valorant rank roles (Iron → Radiant)</label>
+<button id="go">Build server</button><div id="m4" class="msg"></div></div>
+
+<div class="card"><h2>What you get</h2><div class="prev">
+<div><b>📌 Start here</b>#welcome · #rules · #announcements · #roles (read-only)</div>
+<div><b>🔴 Stream</b>#going-live · #stream-chat · #clips · #suggestions</div>
+<div><b>💬 Community</b>#general · #memes · #media · #self-promo</div>
+<div><b>🎮 Gaming</b>#looking-for-group · #valorant · #tips-and-lineups · #clip-review · #other-games</div>
+<div><b>🎵 Music</b>#music-requests · #song-share · #stream-playlist · 🔊 Music Lounge</div>
+<div><b>🔊 Voice</b>Lounge · Duo · Squad 1 · Squad 2 · Watch Party · AFK</div>
+<div><b>🛡️ Staff (mods only)</b>#mod-chat · #mod-log · Staff VC</div>
+<div><b>Roles</b>Streamer · Mod · VIP · Subscriber · Clip Creator · DJ · ranks · Live Pings · Event Pings · Member</div>
+</div></div>
+
+<div class="card"><h2>After building</h2><ol>
+<li><b>Music:</b> invite a music bot of your choice, then give your DJs the <b>DJ</b> role.</li>
+<li>Give yourself the <b>Streamer</b> role and your mods <b>Mod</b> (right-click a member → Roles).</li>
+<li>Optional: <b>Server Settings → Enable Community → Onboarding</b> so people pick Live Pings and their rank when they join.</li>
+<li>Done with the builder bot? Kick it from the server, or keep it. Reset its token if you pasted it anywhere else.</li></ol></div>
+</main>
+<script>
+const $=s=>document.getElementById(s);
+const post=(p,b)=>fetch('/api/server-builder/'+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
+const say=(id,t,ok)=>{$(id).textContent=t;$(id).className='msg '+(ok===true?'good':ok===false?'err':'')};
+$('tok').oninput=()=>{const t=$('tok').value.trim();let id='';try{id=atob(t.split('.')[0].replace(/-/g,'+').replace(/_/g,'/'))}catch{}
+  $('inv').innerHTML=/^\d{15,22}$/.test(id)?`Now invite it to your server: <a class="btn" style="margin-top:6px" target="_blank" rel="noopener" href="https://discord.com/oauth2/authorize?client_id=${id}&scope=bot&permissions=8">Invite bot</a> <span style="color:var(--mute)">pick your new server → Authorize</span>`:(t?'<span class="err">That doesn\'t look like a bot token</span>':'')};
+$('find').onclick=async()=>{const b=$('find');b.disabled=true;say('m3','Looking…');
+  try{const r=await post('guilds',{token:$('tok').value.trim()});if(r.error)return say('m3',r.error,false);
+    if(!r.guilds.length)return say('m3','The bot isn\'t in any server yet — use the Invite bot button in step 2, then try again.',false);
+    $('gid').innerHTML=r.guilds.map(g=>`<option value="${g.id}">${g.name.replace(/[<>&]/g,'')}</option>`).join('');$('gid').style.display='block';
+    say('m3',`Bot "${r.bot}" is in ${r.guilds.length} server${r.guilds.length>1?'s':''}. Pick the one to build.`,true)}
+  catch{say('m3','Couldn\'t reach the site — try again',false)}finally{b.disabled=false}};
+$('go').onclick=async()=>{const b=$('go');if(!$('gid').value)return say('m4','Do step 3 first',false);
+  if(!confirm('Build the server now? This adds 30 channels and 18 roles to "'+$('gid').selectedOptions[0].text+'".'))return;
+  b.disabled=true;say('m4','Building… this takes about a minute');
+  try{const r=await post('build',{token:$('tok').value.trim(),guildId:$('gid').value,name:$('name').value.trim(),liveUrl:$('live').value.trim(),rename:$('ren').checked,clean:$('cln').checked,ranks:$('rnk').checked});
+    if(r.error)return say('m4',r.error,false);
+    $('m4').innerHTML=`<span class="good">Done — ${r.channels} channels, ${r.roles} roles.</span> <a class="btn" style="margin-left:8px" target="_blank" rel="noopener" href="${r.url}">Open in Discord</a>`}
+  catch{say('m4','Lost connection while building — check Discord, some channels may already be there',false)}finally{b.disabled=false}};
+</script></body></html>

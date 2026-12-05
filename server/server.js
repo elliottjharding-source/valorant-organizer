@@ -5,6 +5,7 @@ const { createDiscord } = require('./discord.js');
 const { createVeto } = require('./veto.js');
 const { createGraphics } = require('./graphics.js');
 const tracker = require('./tracker.js');
+const serverBuilder = require('./server-builder.js');
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
 
 const str = (v, n) => String(v ?? '').slice(0, n);
@@ -193,6 +194,7 @@ function createServer({ port = 3000, host = '0.0.0.0', key, dataDir, log = conso
       if (p === '/api/admin/info' && req.method === 'GET') { if (!admin()) return; const pt = server.address().port; return json(200, { port: pt, urls: lanAddresses().map(a => `http://${a}:${pt}`) }); }
       if (await discord.handle(req, res, p, { json, readBody, admin })) return;
       if (await veto.handle(req, res, p, { json, readBody, admin, over, ip })) return;
+      if (await serverBuilder.handle(req, res, p, { json, readBody, over, ip })) return;
       if (p === '/api/admin/pickem-post' && req.method === 'POST') {
         if (!admin()) return; const b = JSON.parse(await readBody(req, 1e3)), t = db.tournaments.find(x => x.id === b.tid) || db.tournaments[0]; if (!t) return json(404, { error: 'No tournament.' });
         const st = (db.pickem || {})[t.id] || {}, rows = Object.values(st).map(e => { let pts = 0, n = 0; for (const m of t.matches) if (m.winner && !m.bye && e.picks[m.id]) { n++; if (e.picks[m.id] === m.winner) pts++; } return { name: e.name, pts, n }; }).sort((x, y) => y.pts - x.pts || y.n - x.n).slice(0, 10);
